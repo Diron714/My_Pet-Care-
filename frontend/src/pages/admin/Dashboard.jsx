@@ -14,42 +14,18 @@ const formatCurrencyLKR = (amount) => {
   }).format(amount || 0);
 };
 
-const MOCK_STATS = {
-  totalSales: { today: 45200, week: 285400, month: 1245000 },
-  totalOrders: 154,
-  activeCustomers: 842,
-  pendingAppointments: 12,
-  pendingExchanges: 5
+// Default empty stats structure
+const INITIAL_STATS = {
+  totalSales: { today: 0, week: 0, month: 0 },
+  totalOrders: 0,
+  activeCustomers: 0,
+  pendingAppointments: 0,
+  pendingExchanges: 0
 };
 
-const MOCK_ORDERS = [
-  { order_id: 'm1', order_number: 'ORD-7721', status: 'processing', created_at: new Date().toISOString(), final_amount: 12500 },
-  { order_id: 'm2', order_number: 'ORD-7719', status: 'completed', created_at: new Date(Date.now() - 86400000).toISOString(), final_amount: 8400 },
-  { order_id: 'm3', order_number: 'ORD-7715', status: 'shipped', created_at: new Date(Date.now() - 172800000).toISOString(), final_amount: 15900 },
-  { order_id: 'm4', order_number: 'ORD-7712', status: 'processing', created_at: new Date(Date.now() - 259200000).toISOString(), final_amount: 6200 },
-  { order_id: 'm5', order_number: 'ORD-7710', status: 'completed', created_at: new Date(Date.now() - 345600000).toISOString(), final_amount: 21000 },
-];
-
-const MOCK_USERS = [
-  { user_id: 'u1', first_name: 'Diron', last_name: 'Fernando', email: 'diron@example.com', role: 'customer', created_at: new Date().toISOString() },
-  { user_id: 'u2', first_name: 'Dr. Sarah', last_name: 'Wilson', email: 'sarah@example.com', role: 'doctor', created_at: new Date(Date.now() - 3600000).toISOString() },
-  { user_id: 'u3', first_name: 'Kasun', last_name: 'Perera', email: 'kasun@example.com', role: 'customer', created_at: new Date(Date.now() - 7200000).toISOString() },
-  { user_id: 'u4', first_name: 'Dr. Amal', last_name: 'Silva', email: 'amal@example.com', role: 'doctor', created_at: new Date(Date.now() - 86400000).toISOString() },
-  { user_id: 'u5', first_name: 'Admin', last_name: 'Portal', email: 'admin@example.com', role: 'admin', created_at: new Date(Date.now() - 172800000).toISOString() },
-];
-
-const MOCK_CHART = [
-  { date: 'Mon', sales: 45000, orders: 12 },
-  { date: 'Tue', sales: 62000, orders: 18 },
-  { date: 'Wed', sales: 38000, orders: 10 },
-  { date: 'Thu', sales: 85000, orders: 24 },
-  { date: 'Fri', sales: 92000, orders: 28 },
-  { date: 'Sat', sales: 55000, orders: 15 },
-  { date: 'Sun', sales: 42000, orders: 11 },
-];
 
 const Dashboard = () => {
-  const [stats, setStats] = useState(MOCK_STATS);
+  const [stats, setStats] = useState(INITIAL_STATS);
   const [recentOrders, setRecentOrders] = useState([]);
   const [recentRegistrations, setRecentRegistrations] = useState([]);
   const [chartData, setChartData] = useState([]);
@@ -63,25 +39,22 @@ const Dashboard = () => {
     try {
       setLoading(true);
       const [dashboardRes, ordersRes, usersRes, chartRes] = await Promise.all([
-        api.get('/admin/dashboard').catch(() => ({ data: { data: MOCK_STATS } })),
-        api.get('/orders?limit=5').catch(() => ({ data: { data: MOCK_ORDERS } })),
-        api.get('/admin/users?limit=5').catch(() => ({ data: { data: MOCK_USERS } })),
-        api.get('/admin/dashboard/chart').catch(() => ({ data: { data: { salesByDay: MOCK_CHART } } })),
+        api.get('/admin/dashboard'),
+        api.get('/orders?limit=5'),
+        api.get('/admin/users?limit=5'),
+        api.get('/admin/dashboard/chart'),
       ]);
 
-      const dStats = dashboardRes.data.data;
-      // If db results are zero/empty, use mock to ensure it's not looking broken
-      setStats(dStats?.totalSales?.month > 0 ? dStats : MOCK_STATS);
-      setRecentOrders(ordersRes.data.data?.length > 0 ? ordersRes.data.data : MOCK_ORDERS);
-      setRecentRegistrations(usersRes.data.data?.length > 0 ? usersRes.data.data : MOCK_USERS);
-      setChartData(chartRes.data?.data?.salesByDay?.length > 0 ? chartRes.data?.data?.salesByDay : MOCK_CHART);
+      setStats(dashboardRes.data.data || INITIAL_STATS);
+      setRecentOrders(ordersRes.data.data || []);
+      setRecentRegistrations(usersRes.data.data || []);
+      setChartData(chartRes.data?.data?.salesByDay || []);
     } catch (error) {
       console.error('Error loading dashboard:', error);
-      // Fallback to mock on error
-      setStats(MOCK_STATS);
-      setRecentOrders(MOCK_ORDERS);
-      setRecentRegistrations(MOCK_USERS);
-      setChartData(MOCK_CHART);
+      setStats(INITIAL_STATS);
+      setRecentOrders([]);
+      setRecentRegistrations([]);
+      setChartData([]);
     } finally {
       setLoading(false);
     }

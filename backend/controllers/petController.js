@@ -124,8 +124,8 @@ export const createPet = async (req, res) => {
     const { name, species, breed, age, gender, description, price, stock_quantity, is_available, image_url } = req.body;
     const created_by = req.user.userId;
 
-    // Validate required fields (pet name is optional now)
-    if (!species || !breed || !age || !gender || !price) {
+    // Validate required fields (pet name and breed are optional now)
+    if (!species || !age || !gender || !price) {
       return res.status(400).json({
         success: false,
         message: 'Missing required fields'
@@ -252,6 +252,23 @@ export const deletePet = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'Pet not found'
+      });
+    }
+
+    // Check if pet is referenced in orders or exchanges to prevent integrity issues
+    const [orderRefs] = await pool.query(
+      'SELECT order_item_id FROM order_items WHERE item_type = "pet" AND item_id = ? LIMIT 1',
+      [id]
+    );
+    const [exchangeRefs] = await pool.query(
+      'SELECT exchange_id FROM exchange_requests WHERE pet_id = ? LIMIT 1',
+      [id]
+    );
+
+    if (orderRefs.length > 0 || exchangeRefs.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot delete pet because it is referenced in past orders or exchange requests. Please mark it as unavailable instead.'
       });
     }
 

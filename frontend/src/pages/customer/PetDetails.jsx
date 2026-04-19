@@ -221,7 +221,7 @@ const PetDetails = () => {
             )}
 
             <div className="flex gap-3">
-              {pet.is_available ? (
+              {pet.is_available && pet.stock_quantity > 0 ? (
                 <Button onClick={handleAddToCart} className="flex-1 !bg-slate-800 hover:!bg-slate-900 !py-4">
                   <ShoppingCart className="w-5 h-5 inline mr-2" />
                   Add to Cart
@@ -229,7 +229,7 @@ const PetDetails = () => {
               ) : (
                 <Button onClick={handlePreBook} variant="outline" className="flex-1 !py-4">
                   <Clock className="w-5 h-5 inline mr-2" />
-                  Pre-Book
+                  Pre-Book Now
                 </Button>
               )}
             </div>

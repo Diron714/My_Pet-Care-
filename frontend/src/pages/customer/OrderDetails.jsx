@@ -208,18 +208,6 @@ const OrderDetails = () => {
     }
   };
 
-  const handleMockSuccess = async () => {
-    try {
-      setLoading(true);
-      await api.post('/payments/mock-success', { order_id: id });
-      toast.success('Payment simulated successfully! (Dev Mode)');
-      loadOrderDetails();
-    } catch (error) {
-      toast.error('Failed to simulate payment');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleDownloadInvoice = async () => {
     try {
@@ -429,10 +417,6 @@ const OrderDetails = () => {
               <Button onClick={handleVerifyPayment} variant="primary" className="!bg-blue-600 hover:!bg-blue-700">
                 <CheckCircle className="w-4 h-4 inline mr-2" />
                 Verify Payment Status
-              </Button>
-              <Button onClick={handleMockSuccess} variant="outline" className="!text-emerald-600 !border-emerald-600 hover:!bg-emerald-50">
-                <Sparkles className="w-4 h-4 inline mr-2" />
-                Simulate Success (Dev)
               </Button>
             </>
           )}

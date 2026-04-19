@@ -135,9 +135,12 @@ export const getAllUsers = async (req, res) => {
     const { role, status, verified, search, limit = 50, offset = 0 } = req.query;
     
     let query = `
-      SELECT user_id, first_name, last_name, email, phone, role, 
-             is_active, is_verified, email_verified_at, created_at, updated_at
-      FROM users 
+      SELECT u.user_id, u.first_name, u.last_name, u.email, u.phone, u.role, 
+             u.is_active, u.is_verified, u.email_verified_at, u.created_at, u.updated_at,
+             c.customer_id, d.doctor_id
+      FROM users u
+      LEFT JOIN customers c ON u.user_id = c.user_id
+      LEFT JOIN doctors d ON u.user_id = d.user_id
       WHERE 1=1
     `;
     const params = [];

@@ -143,14 +143,6 @@ const DoctorDetails = () => {
                   <Calendar className="w-4 h-4 inline mr-2" />
                   Book Appointment
                 </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => navigate('/customer/chat')}
-                  className="flex-1"
-                >
-                  <MessageSquare className="w-4 h-4 inline mr-2" />
-                  Contact support
-                </Button>
               </div>
             </div>
           </div>

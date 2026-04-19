@@ -115,7 +115,7 @@ CREATE TABLE pets (
     pet_id INT PRIMARY KEY AUTO_INCREMENT,
     name VARCHAR(255) NOT NULL,
     species VARCHAR(100) NOT NULL,
-    breed VARCHAR(255) NOT NULL,
+    breed VARCHAR(255) NULL,
     age INT NOT NULL,
     gender ENUM('male', 'female', 'other') NOT NULL,
     description TEXT NULL,
@@ -393,7 +393,7 @@ CREATE TABLE exchange_requests (
     exchange_id INT PRIMARY KEY AUTO_INCREMENT,
     customer_id INT NOT NULL,
     order_id INT NOT NULL,
-    pet_id INT NOT NULL,
+    order_item_id INT NOT NULL,
     reason TEXT NOT NULL,
     status ENUM('pending', 'approved', 'rejected', 'completed') DEFAULT 'pending',
     approved_by INT NULL,
@@ -402,7 +402,7 @@ CREATE TABLE exchange_requests (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (customer_id) REFERENCES customers(customer_id),
     FOREIGN KEY (order_id) REFERENCES orders(order_id),
-    FOREIGN KEY (pet_id) REFERENCES pets(pet_id),
+    FOREIGN KEY (order_item_id) REFERENCES order_items(order_item_id),
     FOREIGN KEY (approved_by) REFERENCES users(user_id),
     INDEX idx_customer_id (customer_id),
     INDEX idx_status (status),
@@ -489,12 +489,25 @@ CREATE TABLE offers (
     valid_until DATETIME NOT NULL,
     is_active BOOLEAN DEFAULT TRUE,
     created_by INT NOT NULL,
+    promo_code VARCHAR(50) UNIQUE NULL,
+    target_type ENUM('all', 'pets', 'products', 'appointments') DEFAULT 'all',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (created_by) REFERENCES users(user_id),
     INDEX idx_is_active (is_active),
     INDEX idx_valid_from (valid_from),
-    INDEX idx_valid_until (valid_until)
+    INDEX idx_valid_until (valid_until),
+    INDEX idx_promo_code (promo_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 25a. OFFER TARGETS TABLE
+CREATE TABLE offer_targets (
+    target_id INT PRIMARY KEY AUTO_INCREMENT,
+    offer_id INT NOT NULL,
+    item_id INT NOT NULL,
+    FOREIGN KEY (offer_id) REFERENCES offers(offer_id) ON DELETE CASCADE,
+    INDEX idx_offer_id (offer_id),
+    INDEX idx_item_id (item_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 

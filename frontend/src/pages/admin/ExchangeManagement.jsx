@@ -4,18 +4,10 @@ import EmptyState from '../../components/common/EmptyState';
 import Button from '../../components/common/Button';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import api from '../../services/api';
-import { formatDate } from '../../utils/formatters';
+import { formatDate, formatCurrencyLKR } from '../../utils/formatters';
 import { getStatusColor } from '../../utils/helpers';
 import { Package, Check, X, RefreshCw, User, ShoppingBag, Calendar, AlertCircle, ArrowRight } from 'lucide-react';
 import toast from 'react-hot-toast';
-
-// Format currency as LKR
-const formatCurrencyLKR = (amount) => {
-  return new Intl.NumberFormat('en-LK', {
-    style: 'currency',
-    currency: 'LKR',
-  }).format(amount || 0);
-};
 
 const ExchangeManagement = () => {
   const [exchanges, setExchanges] = useState([]);
@@ -186,10 +178,11 @@ const ExchangeManagement = () => {
                       <p className="text-slate-700 leading-relaxed">{exchange.reason}</p>
                     </div>
 
-                    {exchange.pet && (
+                    {exchange.item && (
                       <div className="mt-3 flex items-center gap-2 text-sm text-slate-600">
-                        <span className="font-semibold">Pet:</span>
-                        <span>{exchange.pet.name}</span>
+                        <span className="font-semibold">Item:</span>
+                        <span>{exchange.item.name}</span>
+                        <span className="text-xs px-2 py-0.5 bg-slate-100 rounded text-slate-500 uppercase">{exchange.item.type}</span>
                       </div>
                     )}
                   </div>

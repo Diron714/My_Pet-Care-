@@ -14,6 +14,7 @@ const NotificationManagement = () => {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [targetAudience, setTargetAudience] = useState('');
+  const [recipientRole, setRecipientRole] = useState('customer');
   const [usersList, setUsersList] = useState([]);
   const [usersLoading, setUsersLoading] = useState(false);
 
@@ -345,32 +346,54 @@ const NotificationManagement = () => {
             </div>
 
             {targetAudience === 'specific' && (
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">
-                  <User className="w-4 h-4 inline mr-1" />
-                  Select recipient <span className="text-red-500">*</span>
-                </label>
-                {usersLoading ? (
-                  <p className="text-sm text-slate-500 py-2">Loading users…</p>
-                ) : (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">
+                    <Users className="w-4 h-4 inline mr-1" />
+                    Recipient Type <span className="text-red-500">*</span>
+                  </label>
                   <select
-                    name="user_id"
                     className="input-field"
-                    required={targetAudience === 'specific'}
-                    defaultValue=""
+                    value={recipientRole}
+                    onChange={(e) => setRecipientRole(e.target.value)}
                   >
-                    <option value="">Choose a user</option>
-                    {usersList.map((u) => (
-                      <option key={u.user_id} value={u.user_id}>
-                        {[u.first_name, u.last_name].filter(Boolean).join(' ') || 'User'} — {u.email}{' '}
-                        ({u.role})
-                      </option>
-                    ))}
+                    <option value="customer">Customers</option>
+                    <option value="doctor">Doctors</option>
+                    <option value="admin">Admins</option>
                   </select>
-                )}
-                <p className="text-xs text-slate-500 mt-1">
-                  Only the selected user will receive this notification.
-                </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">
+                    <User className="w-4 h-4 inline mr-1" />
+                    Select specific user <span className="text-red-500">*</span>
+                  </label>
+                  {usersLoading ? (
+                    <div className="py-2 flex items-center gap-2 text-slate-500 italic">
+                      <Clock className="w-4 h-4 animate-spin" />
+                      Loading users list...
+                    </div>
+                  ) : (
+                    <select
+                      name="user_id"
+                      className="input-field"
+                      required={targetAudience === 'specific'}
+                      defaultValue=""
+                    >
+                      <option value="">Choose a {recipientRole}...</option>
+                      {usersList
+                        .filter(u => String(u.role).trim().toLowerCase() === recipientRole.toLowerCase())
+                        .map((u) => (
+                          <option key={u.user_id} value={u.user_id}>
+                            {[u.first_name, u.last_name].filter(Boolean).join(' ') || 'User'} — {u.email}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                  <p className="text-xs text-slate-500 mt-1">
+                    Showing all active {recipientRole}s in the system.
+                  </p>
+                </div>
               </div>
             )}
 

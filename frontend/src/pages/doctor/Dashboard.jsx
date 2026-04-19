@@ -4,7 +4,7 @@ import Layout from '../../components/layout/Layout';
 import Loading from '../../components/common/Loading';
 import EmptyState from '../../components/common/EmptyState';
 import api from '../../services/api';
-import { Calendar, Users, CheckCircle, Settings, Clock, ArrowUpRight, ArrowDownRight, Stethoscope, Activity, MessageSquare } from 'lucide-react';
+import { Calendar, Users, CheckCircle, Settings, Clock, ArrowUpRight, ArrowDownRight, Stethoscope, Activity, MessageSquare, Plus } from 'lucide-react';
 import { formatDate } from '../../utils/formatters';
 
 const Dashboard = () => {
@@ -48,6 +48,7 @@ const Dashboard = () => {
   if (loading) return <Layout><Loading /></Layout>;
 
   const quickActions = [
+    { path: '/doctor/schedule?action=add-slot', label: 'Add Schedule Slot', icon: Plus },
     { path: '/doctor/profile', label: 'Manage Profile', icon: Settings },
     { path: '/doctor/schedule', label: 'View Schedule', icon: Calendar },
     { path: '/doctor/appointments', label: 'Manage Appointments', icon: Calendar },

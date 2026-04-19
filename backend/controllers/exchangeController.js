@@ -16,12 +16,13 @@ export const getAllExchanges = async (req, res) => {
       SELECT e.*, 
              u.first_name, u.last_name,
              o.order_number,
-             p.name as pet_name
+             oi.item_name,
+             oi.item_type
       FROM exchange_requests e
       JOIN customers c ON e.customer_id = c.customer_id
       JOIN users u ON c.user_id = u.user_id
       JOIN orders o ON e.order_id = o.order_id
-      JOIN pets p ON e.pet_id = p.pet_id
+      JOIN order_items oi ON e.order_item_id = oi.order_item_id
       WHERE 1=1
     `;
     const params = [];
@@ -45,6 +46,8 @@ export const getAllExchanges = async (req, res) => {
     // Format response
     const formattedExchanges = exchanges.map(e => ({
       exchange_id: e.exchange_id,
+      order_id: e.order_id,
+      order_item_id: e.order_item_id,
       status: e.status,
       reason: e.reason,
       customer: {
@@ -56,8 +59,9 @@ export const getAllExchanges = async (req, res) => {
       order: {
         order_number: e.order_number
       },
-      pet: {
-        name: e.pet_name
+      item: {
+        name: e.item_name,
+        type: e.item_type
       },
       approved_at: e.approved_at,
       created_at: e.created_at,
@@ -80,20 +84,21 @@ export const getAllExchanges = async (req, res) => {
 
 // POST /api/exchanges - Create exchange request (Customer)
 export const createExchange = async (req, res) => {
+  const connection = await pool.getConnection();
   try {
     const userId = req.user.userId;
-    const { order_id, pet_id, reason } = req.body;
+    const { order_id, order_item_ids, reason } = req.body;
 
     // Validate required fields
-    if (!order_id || !pet_id || !reason) {
+    if (!order_id || !Array.isArray(order_item_ids) || order_item_ids.length === 0 || !reason) {
       return res.status(400).json({
         success: false,
-        message: 'Order ID, Pet ID, and reason are required'
+        message: 'Order ID, at least one Item ID, and reason are required'
       });
     }
 
     // Get customer
-    const [customers] = await pool.query(
+    const [customers] = await connection.query(
       `SELECT customer_id FROM customers WHERE user_id = ?`,
       [userId]
     );
@@ -105,10 +110,15 @@ export const createExchange = async (req, res) => {
       });
     }
 
-    // Verify the order belongs to this customer
-    const [orders] = await pool.query(
-      `SELECT order_id FROM orders WHERE order_id = ? AND customer_id = ?`,
-      [order_id, customers[0].customer_id]
+    const customer_id = customers[0].customer_id;
+
+    // Verify the order belongs to this customer AND is within 48 hours
+    const [orders] = await connection.query(
+      `SELECT order_id, created_at, 
+              (TIMESTAMPDIFF(HOUR, created_at, NOW()) <= 48) as is_within_limit
+       FROM orders 
+       WHERE order_id = ? AND customer_id = ?`,
+      [order_id, customer_id]
     );
 
     if (orders.length === 0) {
@@ -118,45 +128,73 @@ export const createExchange = async (req, res) => {
       });
     }
 
-    // Check if exchange already exists for this pet and order
-    const [existing] = await pool.query(
-      `SELECT exchange_id FROM exchange_requests WHERE order_id = ? AND pet_id = ? AND status != 'rejected'`,
-      [order_id, pet_id]
-    );
-
-    if (existing.length > 0) {
+    if (!orders[0].is_within_limit) {
       return res.status(400).json({
         success: false,
-        message: 'Exchange request already exists for this pet'
+        message: 'Exchange requests can only be made within 48 hours of purchase'
       });
     }
 
-    const [result] = await pool.query(
-      `INSERT INTO exchange_requests (customer_id, order_id, pet_id, reason, status)
-       VALUES (?, ?, ?, ?, 'pending')`,
-      [customers[0].customer_id, order_id, pet_id, reason]
-    );
+    await connection.beginTransaction();
 
-    // Create notification for admin
+    const createdRequests = [];
+
+    for (const item_id of order_item_ids) {
+      // 1. Verify the item belongs to this order
+      const [orderItems] = await connection.query(
+        `SELECT order_item_id FROM order_items WHERE order_item_id = ? AND order_id = ?`,
+        [item_id, order_id]
+      );
+
+      if (orderItems.length === 0) {
+        throw new Error(`Item ${item_id} not found in this order`);
+      }
+
+      // 2. Check if exchange already exists for this specific item
+      const [existing] = await connection.query(
+        `SELECT exchange_id FROM exchange_requests WHERE order_item_id = ? AND status != 'rejected'`,
+        [item_id]
+      );
+
+      if (existing.length > 0) {
+        throw new Error(`Exchange request already exists for one or more selected items`);
+      }
+
+      // 3. Insert the request
+      const [result] = await connection.query(
+        `INSERT INTO exchange_requests (customer_id, order_id, order_item_id, reason, status)
+         VALUES (?, ?, ?, ?, 'pending')`,
+        [customer_id, order_id, item_id, reason]
+      );
+      
+      createdRequests.push(result.insertId);
+    }
+
+    await connection.commit();
+
+    // Create a single notification for admin for the whole batch
     await pool.query(
       `INSERT INTO notifications (user_id, notification_type, title, message, related_id)
-       SELECT user_id, 'system', 'New Exchange Request', 'A customer has requested a pet exchange', ?
+       SELECT user_id, 'system', 'New Exchange Request', ?, ?
        FROM users WHERE LOWER(TRIM(role)) IN ('admin', 'staff') AND is_active = TRUE`,
-      [result.insertId]
+      [`A customer has requested an exchange for ${order_item_ids.length} item(s)`, createdRequests[0]]
     );
     await notifyAdminsRefresh();
 
     res.status(201).json({
       success: true,
-      message: 'Exchange request submitted successfully',
-      data: { exchange_id: result.insertId }
+      message: 'Exchange request(s) submitted successfully',
+      count: createdRequests.length
     });
   } catch (error) {
+    if (connection) await connection.rollback();
     res.status(500).json({
       success: false,
-      message: 'Error creating exchange request',
+      message: error.message || 'Error creating exchange request',
       error: error.message
     });
+  } finally {
+    if (connection) connection.release();
   }
 };
 
@@ -254,7 +292,7 @@ export const approveExchange = async (req, res) => {
     // Notify customer
     await pool.query(
       `INSERT INTO notifications (user_id, notification_type, title, message, related_id)
-       VALUES (?, 'system', 'Exchange Request Approved', 'Your pet exchange request has been approved', ?)`,
+       VALUES (?, 'system', 'Exchange Request Approved', 'Your exchange request has been approved', ?)`,
       [exchanges[0].customer_user_id, id]
     );
     notifyUserRefresh(exchanges[0].customer_user_id);
@@ -317,7 +355,7 @@ export const rejectExchange = async (req, res) => {
     // Notify customer
     await pool.query(
       `INSERT INTO notifications (user_id, notification_type, title, message, related_id)
-       VALUES (?, 'system', 'Exchange Request Rejected', 'Your pet exchange request has been rejected', ?)`,
+       VALUES (?, 'system', 'Exchange Request Rejected', 'Your exchange request has been rejected', ?)`,
       [exchanges[0].customer_user_id, id]
     );
     notifyUserRefresh(exchanges[0].customer_user_id);

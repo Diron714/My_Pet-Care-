@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Layout from '../../components/layout/Layout';
 import Loading from '../../components/common/Loading';
 import EmptyState from '../../components/common/EmptyState';
@@ -11,6 +12,7 @@ import toast from 'react-hot-toast';
 import Input from '../../components/common/Input';
 
 const ScheduleManagement = () => {
+  const [searchParams] = useSearchParams();
   const [schedules, setSchedules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -33,7 +35,14 @@ const ScheduleManagement = () => {
 
   useEffect(() => {
     loadSchedules();
-  }, []);
+
+    // Handle deep-link to add slot
+    if (searchParams.get('action') === 'add-slot') {
+      setEditingSchedule(null);
+      setAddDayScope('single');
+      setShowForm(true);
+    }
+  }, [searchParams]);
 
   const loadSchedules = async () => {
     try {

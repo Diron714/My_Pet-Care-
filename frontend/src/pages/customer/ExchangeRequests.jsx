@@ -10,7 +10,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { exchangeRequestSchema } from '../../utils/validators';
 import api from '../../services/api';
-import { formatDate } from '../../utils/formatters';
+import { formatDate, formatCurrencyLKR } from '../../utils/formatters';
 import { getStatusColor } from '../../utils/helpers';
 import { Plus, Package, RefreshCw, ShoppingBag, AlertCircle, Calendar, X, CheckCircle, Clock } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -35,6 +35,8 @@ const ExchangeRequests = () => {
   });
 
   const selectedOrderId = watch('orderId');
+  const selectedOrderItemIds = watch('orderItemIds') || [];
+
 
   useEffect(() => {
     loadRequests();
@@ -56,10 +58,8 @@ const ExchangeRequests = () => {
   const loadOrders = async () => {
     try {
       const response = await api.get('/orders');
-      const ordersWithPets = (response.data.data || []).filter(
-        (order) => order.items?.some((item) => item.item_type === 'pet')
-      );
-      setOrders(ordersWithPets);
+      const allOrders = response.data.data || [];
+      setOrders(allOrders);
     } catch (error) {
       console.error('Error loading orders:', error);
     }
@@ -69,7 +69,7 @@ const ExchangeRequests = () => {
     try {
       const payload = {
         order_id: parseInt(data.orderId),
-        pet_id: parseInt(data.petId),
+        order_item_ids: data.orderItemIds.map(id => parseInt(id)),
         reason: data.reason,
       };
       const response = await api.post('/exchanges', payload);
@@ -99,7 +99,22 @@ const ExchangeRequests = () => {
   };
 
   const selectedOrder = orders.find((o) => o.order_id === parseInt(selectedOrderId));
-  const petsInOrder = selectedOrder?.items?.filter((item) => item.item_type === 'pet') || [];
+  
+  // Filter items in the order that don't already have an active request
+  const itemsInOrder = (selectedOrder?.items || []).filter(item => {
+    // Check if item_id is in current requests list
+    return !requests.some(req => 
+      req.order_item_id === item.order_item_id && 
+      req.status !== 'rejected'
+    );
+  });
+
+  const isOrderTooOld = (date) => {
+    const orderDate = new Date(date);
+    const now = new Date();
+    const diffHours = (now - orderDate) / (1000 * 60 * 60);
+    return diffHours > 48;
+  };
 
   const getStatusIcon = (status) => {
     switch (status) {
@@ -167,7 +182,8 @@ const ExchangeRequests = () => {
                         </div>
                         <div className="flex items-center gap-2 text-slate-600">
                           <Package className="w-4 h-4 text-slate-400" />
-                          <span className="font-semibold">Pet:</span> {request.pet?.name}
+                          <span className="font-semibold">Item:</span> {request.item?.name} 
+                          <span className="text-xs px-2 py-0.5 bg-slate-100 rounded text-slate-500 uppercase">{request.item?.type}</span>
                         </div>
                         <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
                           <div className="flex items-start gap-2">
@@ -222,11 +238,15 @@ const ExchangeRequests = () => {
               </label>
               <select {...register('orderId')} className="input-field">
                 <option value="">Select an order</option>
-                {orders.map((order) => (
-                  <option key={order.order_id} value={order.order_id}>
-                    Order #{order.order_number} - {formatDate(order.created_at)}
-                  </option>
-                ))}
+                {orders.map((order) => {
+                  const tooOld = isOrderTooOld(order.created_at);
+                  return (
+                    <option key={order.order_id} value={order.order_id} disabled={tooOld}>
+                      Order #{order.order_number} - {formatDate(order.created_at)}
+                      {tooOld ? ' (Expired - 48h limit)' : ''}
+                    </option>
+                  );
+                })}
               </select>
               {errors.orderId && (
                 <p className="mt-1 text-sm text-red-600 flex items-center gap-1">
@@ -236,26 +256,46 @@ const ExchangeRequests = () => {
               )}
             </div>
 
-            {selectedOrder && petsInOrder.length > 0 && (
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">
+            {selectedOrder && itemsInOrder.length > 0 && (
+              <div className="space-y-3">
+                <label className="block text-sm font-semibold text-slate-700">
                   <Package className="w-4 h-4 inline mr-1" />
-                  Pet <span className="text-red-500">*</span>
+                  Select Item(s) to Exchange <span className="text-red-500">*</span>
+                  <p className="text-xs text-slate-500 font-normal mt-1 italic">Only items without active requests are shown.</p>
                 </label>
-                <select {...register('petId')} className="input-field">
-                  <option value="">Select a pet</option>
-                  {petsInOrder.map((item) => (
-                    <option key={item.item_id} value={item.item_id}>
-                      {item.item_name}
-                    </option>
+                <div className="grid grid-cols-1 gap-2 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                  {itemsInOrder.map((item) => (
+                    <label key={item.order_item_id} className="flex items-center gap-3 p-3 rounded-lg border-2 border-transparent hover:bg-white hover:border-slate-300 transition-all cursor-pointer">
+                      <input
+                        type="checkbox"
+                        value={item.order_item_id}
+                        {...register('orderItemIds')}
+                        className="w-5 h-5 rounded border-slate-300 text-slate-800 focus:ring-slate-500 cursor-pointer"
+                      />
+                      <div className="flex-1">
+                        <p className="text-sm font-bold text-slate-800">{item.item_name}</p>
+                        <p className="text-xs text-slate-500 uppercase tracking-tight font-medium">
+                          {item.item_type} · {formatCurrencyLKR(item.unit_price)}
+                        </p>
+                      </div>
+                    </label>
                   ))}
-                </select>
-                {errors.petId && (
+                </div>
+                {errors.orderItemIds && (
                   <p className="mt-1 text-sm text-red-600 flex items-center gap-1">
                     <AlertCircle className="w-4 h-4" />
-                    {errors.petId.message}
+                    {errors.orderItemIds.message}
                   </p>
                 )}
+              </div>
+            )}
+
+            {selectedOrder && itemsInOrder.length === 0 && (
+              <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <p className="text-sm text-amber-800 font-medium">
+                  All items in this order already have active exchange requests or this order is ineligible.
+                </p>
               </div>
             )}
 

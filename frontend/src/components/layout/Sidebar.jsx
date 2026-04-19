@@ -18,7 +18,6 @@ import {
   User,
   Calendar,
   Settings,
-  ShieldCheck,
 } from 'lucide-react';
 
 const Sidebar = () => {
@@ -117,13 +116,6 @@ const Sidebar = () => {
       {/* Footer Actions */}
       <div className="p-4 border-t border-slate-50 mt-auto bg-slate-50/50">
         <div className="space-y-1">
-          <Link
-            to="/change-password"
-            className="flex items-center gap-3 px-4 py-3 rounded-2xl text-[13px] font-bold text-slate-500 hover:bg-white hover:text-slate-900 transition-all hover:shadow-sm"
-          >
-            <ShieldCheck className="w-5 h-5 text-slate-400" />
-            Security Settings
-          </Link>
           <button
             onClick={logout}
             className="flex items-center gap-3 w-full px-4 py-3 rounded-2xl text-[13px] font-bold text-rose-500 hover:bg-rose-50 transition-all"

@@ -231,7 +231,6 @@ const PetProfileForm = () => {
                   label="Breed"
                   {...register('breed')}
                   error={errors.breed?.message}
-                  required
                   placeholder="e.g., Golden Retriever"
                 />
               </div>

@@ -55,7 +55,7 @@ export const resetPasswordSchema = z.object({
 export const petProfileSchema = z.object({
   name: z.string().min(1, 'Pet name is required'),
   species: z.string().min(1, 'Species is required'),
-  breed: z.string().min(1, 'Breed is required'),
+  breed: z.string().optional(),
   age: z.number().min(1, 'Age must be at least 1 month'),
   gender: z.enum(['male', 'female', 'other']),
 });
@@ -68,10 +68,9 @@ export const appointmentSchema = z.object({
   appointmentTime: z.string().min(1, 'Time is required'),
 });
 
-// Exchange request schema
 export const exchangeRequestSchema = z.object({
-  orderId: z.number().min(1, 'Order selection is required'),
-  petId: z.number().min(1, 'Pet selection is required'),
+  orderId: z.coerce.number().min(1, 'Order selection is required'),
+  orderItemIds: z.array(z.coerce.number()).min(1, 'At least one item must be selected'),
   reason: z.string().min(10, 'Reason must be at least 10 characters'),
 });
 
@@ -103,5 +102,7 @@ export const reminderSchema = z.object({
   description: z.string().optional(),
   reminderDate: z.string().min(1, 'Date is required'),
   reminderTime: z.string().optional(),
+  recurrence: z.enum(['none', 'daily', 'weekly']).optional().default('none'),
+  recurrenceDays: z.array(z.union([z.string(), z.number()])).optional(),
 });
 

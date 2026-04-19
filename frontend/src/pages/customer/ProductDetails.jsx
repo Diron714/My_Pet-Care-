@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import Layout from '../../components/layout/Layout';
 import Loading from '../../components/common/Loading';
 import Button from '../../components/common/Button';
@@ -12,6 +12,7 @@ import {
   ShoppingCart,
   Plus,
   Minus,
+  RefreshCw,
   ArrowLeft,
   CheckCircle,
   XCircle,
@@ -70,6 +71,7 @@ const getCategoryStyles = (category) => {
 
 const ProductDetails = () => {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { addToCart } = useCart();
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -111,6 +113,10 @@ const ProductDetails = () => {
     }
   };
 
+  const handlePreBook = () => {
+    navigate('/customer/pre-bookings', { state: { itemType: 'product', itemId: product.product_id } });
+  };
+
   if (loading) return <Layout><Loading /></Layout>;
   if (!product) return <Layout><div className="text-center py-12">Product not found</div></Layout>;
 
@@ -146,22 +152,28 @@ const ProductDetails = () => {
                 </div>
               )}
               <div className="absolute top-4 right-4">
-                <span className={`px-4 py-2 rounded-full text-sm font-semibold uppercase tracking-wider flex items-center gap-2 ${product.stock_quantity > 0
-                  ? 'bg-emerald-100 text-emerald-800 border-2 border-emerald-300'
-                  : 'bg-rose-100 text-rose-800 border-2 border-rose-300'
+                  <span className={`px-4 py-2 rounded-full text-sm font-semibold uppercase tracking-wider flex items-center gap-2 ${
+                    !product.is_available || product.stock_quantity <= 0
+                      ? 'bg-rose-100 text-rose-800 border-2 border-rose-300'
+                      : 'bg-emerald-100 text-emerald-800 border-2 border-emerald-300'
                   }`}>
-                  {product.stock_quantity > 0 ? (
-                    <>
-                      <CheckCircle className="w-4 h-4" />
-                      In Stock
-                    </>
-                  ) : (
-                    <>
-                      <XCircle className="w-4 h-4" />
-                      Out of Stock
-                    </>
-                  )}
-                </span>
+                    {!product.is_available ? (
+                      <>
+                        <XCircle className="w-4 h-4" />
+                        Unavailable
+                      </>
+                    ) : product.stock_quantity > 0 ? (
+                      <>
+                        <CheckCircle className="w-4 h-4" />
+                        In Stock
+                      </>
+                    ) : (
+                      <>
+                        <XCircle className="w-4 h-4" />
+                        Out of Stock
+                      </>
+                    )}
+                  </span>
               </div>
             </div>
           </div>
@@ -249,15 +261,15 @@ const ProductDetails = () => {
               </div>
             </div>
 
-            {product.stock_quantity > 0 ? (
+            {product.is_available && product.stock_quantity > 0 ? (
               <Button onClick={handleAddToCart} className="w-full !bg-slate-800 hover:!bg-slate-900 !py-4">
                 <ShoppingCart className="w-5 h-5 inline mr-2" />
                 Add to Cart
               </Button>
             ) : (
-              <Button disabled className="w-full !py-4">
-                <XCircle className="w-5 h-5 inline mr-2" />
-                Out of Stock
+              <Button onClick={handlePreBook} variant="outline" className="w-full !py-4">
+                <RefreshCw className="w-5 h-5 inline mr-2" />
+                Pre-Book Now
               </Button>
             )}
           </div>

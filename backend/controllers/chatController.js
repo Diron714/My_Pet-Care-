@@ -106,20 +106,35 @@ export const createChatRoom = async (req, res) => {
       });
     }
 
-    // Get customer
-    const [customers] = await pool.query(
-      `SELECT customer_id FROM customers WHERE user_id = ?`,
-      [userId]
-    );
+    const userRole = String(req.user?.role || '').trim().toLowerCase();
+    const isAdmin = userRole === 'admin' || userRole === 'staff';
+    let targetCustomerId;
 
-    if (customers.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Customer profile not found'
-      });
+    if (isAdmin) {
+      if (!req.body.customer_id) {
+        return res.status(400).json({
+          success: false,
+          message: 'customer_id is required for admin-initiated chat'
+        });
+      }
+      targetCustomerId = req.body.customer_id;
+    } else {
+      // Get customer profile for the current user
+      const [customers] = await pool.query(
+        `SELECT customer_id FROM customers WHERE user_id = ?`,
+        [userId]
+      );
+
+      if (customers.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Customer profile not found'
+        });
+      }
+      targetCustomerId = customers[0].customer_id;
     }
 
-    if (room_type === 'customer_doctor' || doctor_id) {
+    if (room_type === 'customer_doctor' || (doctor_id && !isAdmin)) {
       return res.status(400).json({
         success: false,
         message: 'Doctor chat is not available. Use support chat to reach the admin team.',
@@ -131,7 +146,7 @@ export const createChatRoom = async (req, res) => {
       SELECT room_id FROM chat_rooms 
       WHERE customer_id = ? AND room_type = ? AND is_active = TRUE
     `;
-    const existingParams = [customers[0].customer_id, room_type];
+    const existingParams = [targetCustomerId, room_type];
 
     if (doctor_id) {
       existingQuery += ` AND doctor_id = ?`;
@@ -152,7 +167,7 @@ export const createChatRoom = async (req, res) => {
     const [result] = await pool.query(
       `INSERT INTO chat_rooms (room_type, customer_id, doctor_id, appointment_id, order_id)
        VALUES (?, ?, ?, ?, ?)`,
-      [room_type, customers[0].customer_id, doctor_id || null, appointment_id || null, order_id || null]
+      [room_type, targetCustomerId, doctor_id || null, appointment_id || null, order_id || null]
     );
 
     res.status(201).json({
@@ -352,6 +367,37 @@ export const closeChatRoom = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Error closing chat room',
+      error: error.message
+    });
+  }
+};
+
+// DELETE /api/chat/rooms/:id/messages - Clear all messages in a room
+export const clearChatMessages = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const userId = req.user.userId;
+    const userRole = String(req.user?.role || '').trim().toLowerCase();
+
+    const { allowed, notFound } = await checkChatRoomAccess(pool, id, userId, userRole);
+    if (notFound) {
+      return res.status(404).json({ success: false, message: 'Chat room not found' });
+    }
+    if (!allowed) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this chat room' });
+    }
+
+    await pool.query('DELETE FROM chat_messages WHERE room_id = ?', [id]);
+
+    res.json({
+      success: true,
+      message: 'Chat history cleared successfully'
+    });
+  } catch (error) {
+    console.error('Clear chat error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error clearing chat history',
       error: error.message
     });
   }

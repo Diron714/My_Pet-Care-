@@ -20,7 +20,7 @@ const formatCurrencyLKR = (amount) => {
   }).format(amount || 0);
 };
 
-const SEARCH_MIN_CHARS = 2;
+const SEARCH_MIN_CHARS = 1;
 const SEARCH_DEBOUNCE_MS = 400;
 
 const PetManagement = () => {
@@ -43,6 +43,18 @@ const PetManagement = () => {
   const [initialLoad, setInitialLoad] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [formSpecies, setFormSpecies] = useState('');
+
+  // Synchronize form species state when editingPet changes
+  useEffect(() => {
+    if (editingPet) {
+      const isStandard = ['Dog', 'Cat', 'Bird', 'Rabbit'].includes(editingPet.species);
+      setFormSpecies(isStandard ? editingPet.species : '__custom__');
+    } else {
+      setFormSpecies('');
+    }
+  }, [editingPet]);
+
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -108,10 +120,6 @@ const PetManagement = () => {
       return;
     }
     const breed = formData.get('breed')?.toString().trim();
-    if (!breed) {
-      toast.error('Breed is required');
-      return;
-    }
     const age = parseInt(formData.get('age'), 10);
     if (isNaN(age) || age < 0) {
       toast.error('Please enter a valid age (months)');
@@ -170,7 +178,7 @@ const PetManagement = () => {
       toast.success('Pet deleted');
       loadPets();
     } catch (error) {
-      toast.error('Failed to delete pet');
+      toast.error(error.response?.data?.message || 'Failed to delete pet');
     } finally {
       setDeleteLoading(false);
       setDeleteTarget(null);
@@ -415,7 +423,7 @@ const PetManagement = () => {
                     {pet.image_url ? (
                       <img
                         src={getImageSrc(pet.image_url)}
-                        alt={pet.name}
+                        alt={pet.name || pet.breed}
                         className="w-full h-full object-cover"
                         onError={(e) => {
                           e.target.src = PLACEHOLDER_IMAGE;
@@ -440,7 +448,7 @@ const PetManagement = () => {
                     {/* Pet Name and Species */}
                     <div className="flex items-start justify-between">
                       <div className="flex-1">
-                        <h3 className="font-bold text-xl text-slate-900 mb-1">{pet.name}</h3>
+                        <h3 className="font-bold text-xl text-slate-900 mb-1">{pet.name || pet.breed}</h3>
                         <div className="flex items-center gap-2">
                           <div className={`h-8 w-8 rounded-lg bg-gradient-to-br ${speciesColors.gradient} flex items-center justify-center`}>
                             <SpeciesIcon className="w-4 h-4 text-white" />
@@ -583,6 +591,7 @@ const PetManagement = () => {
                       ? '__custom__'
                       : editingPet?.species || ''
                   }
+                  onChange={(e) => setFormSpecies(e.target.value)}
                 >
                   <option value="">Select species</option>
                   <option value="Dog">Dog</option>
@@ -593,22 +602,23 @@ const PetManagement = () => {
                 </select>
               </div>
 
+              {formSpecies === '__custom__' && (
+                <Input
+                  label="Custom Species (if other)"
+                  name="custom_species"
+                  defaultValue={
+                    editingPet && !['Dog', 'Cat', 'Bird', 'Rabbit'].includes(editingPet.species)
+                      ? editingPet.species
+                      : ''
+                  }
+                  placeholder="e.g., Hamster"
+                  className="!py-2"
+                />
+              )}
               <Input
-                label="Custom Species (if other)"
-                name="custom_species"
-                defaultValue={
-                  editingPet && !['Dog', 'Cat', 'Bird', 'Rabbit'].includes(editingPet.species)
-                    ? editingPet.species
-                    : ''
-                }
-                placeholder="e.g., Hamster"
-                className="!py-2"
-              />
-              <Input
-                label="Breed"
+                label="Breed (optional)"
                 name="breed"
                 defaultValue={editingPet?.breed || ''}
-                required
                 placeholder="e.g., Golden Retriever"
                 className="!py-2"
               />
@@ -700,7 +710,7 @@ const PetManagement = () => {
                 <input
                   type="checkbox"
                   name="is_available"
-                  defaultChecked={editingPet?.is_available !== false}
+                  defaultChecked={editingPet ? !!editingPet.is_available : true}
                   className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
                   id="is_available"
                 />

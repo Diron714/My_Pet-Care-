@@ -7,7 +7,8 @@ import {
   getChatMessages,
   sendMessage,
   markMessageAsRead,
-  closeChatRoom
+  closeChatRoom,
+  clearChatMessages
 } from '../controllers/chatController.js';
 
 const router = express.Router();
@@ -31,6 +32,7 @@ router.get('/rooms', getChatRooms);
 router.post('/rooms', createChatRoom);
 router.get('/rooms/:id/messages', getChatMessages);
 router.post('/rooms/:id/messages', sendMessage);
+router.delete('/rooms/:id/messages', clearChatMessages);
 router.put('/rooms/:id/close', requireRole(['admin']), closeChatRoom);
 
 // Message routes

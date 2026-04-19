@@ -10,7 +10,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { reminderSchema } from '../../utils/validators';
 import api from '../../services/api';
 import { formatDate, formatTime } from '../../utils/formatters';
-import { Clock, Plus, Edit, Trash2, Check, Calendar, Syringe, Pill, Utensils, AlertCircle, CheckCircle } from 'lucide-react';
+import { Clock, Plus, Edit, Trash2, Check, Calendar, Syringe, Pill, Utensils, AlertCircle, CheckCircle, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Input from '../../components/common/Input';
 
@@ -39,6 +39,16 @@ const isScheduledUpcoming = (r) => {
   return day >= startOfToday();
 };
 
+const WEEKDAYS = [
+  { id: 0, label: 'Sun', full: 'Sunday' },
+  { id: 1, label: 'Mon', full: 'Monday' },
+  { id: 2, label: 'Tue', full: 'Tuesday' },
+  { id: 3, label: 'Wed', full: 'Wednesday' },
+  { id: 4, label: 'Thu', full: 'Thursday' },
+  { id: 5, label: 'Fri', full: 'Friday' },
+  { id: 6, label: 'Sat', full: 'Saturday' },
+];
+
 const Reminders = () => {
   const [reminders, setReminders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -54,9 +64,17 @@ const Reminders = () => {
     formState: { errors },
     reset,
     setValue,
+    watch,
   } = useForm({
     resolver: zodResolver(reminderSchema),
+    defaultValues: {
+      recurrence: 'none',
+      recurrenceDays: []
+    }
   });
+
+  const recurrenceValue = watch('recurrence');
+  const recurrenceDaysValue = watch('recurrenceDays') || [];
 
   useEffect(() => {
     loadReminders();
@@ -87,6 +105,8 @@ const Reminders = () => {
         description: data.description,
         reminder_date: data.reminderDate,
         reminder_time: data.reminderTime || null,
+        recurrence: data.recurrence || 'none',
+        recurrence_days: data.recurrence === 'weekly' ? (data.recurrenceDays || []).join(',') : null
       };
 
       const response = await api[method](url, payload);
@@ -110,6 +130,8 @@ const Reminders = () => {
     setValue('description', reminder.description);
     setValue('reminderDate', reminder.reminder_date);
     setValue('reminderTime', reminder.reminder_time);
+    setValue('recurrence', reminder.recurrence || 'none');
+    setValue('recurrenceDays', reminder.recurrence_days ? reminder.recurrence_days.split(',').map(Number) : []);
     setShowForm(true);
   };
 
@@ -157,6 +179,15 @@ const Reminders = () => {
       case 'other': return { gradient: 'from-rose-500 to-rose-600', bg: 'bg-rose-50', border: 'border-rose-200' };
       default: return { gradient: 'from-slate-500 to-slate-600', bg: 'bg-slate-50', border: 'border-slate-200' };
     }
+  };
+
+  const getWeekdaysLabel = (daysStr) => {
+    if (!daysStr) return '';
+    const dayIds = daysStr.split(',').map(Number);
+    return dayIds
+      .map(id => WEEKDAYS.find(w => w.id === id)?.label)
+      .filter(Boolean)
+      .join(', ');
   };
 
   const upcomingCount = reminders.filter((r) => isScheduledUpcoming(r)).length;
@@ -333,6 +364,14 @@ const Reminders = () => {
                         <span className="font-semibold">Time:</span> {formatTime(reminder.reminder_time)}
                       </div>
                     )}
+                    {reminder.recurrence && reminder.recurrence !== 'none' && (
+                      <div className="flex items-center gap-2 text-indigo-600 mt-2">
+                        <RefreshCw className="w-4 h-4" />
+                        <span className="font-bold text-xs uppercase tracking-tight">
+                          {reminder.recurrence === 'daily' ? 'Repeats Daily' : `Every ${getWeekdaysLabel(reminder.recurrence_days)}`}
+                        </span>
+                      </div>
+                    )}
                   </div>
                   {!isCompleted(reminder) ? (
                     <div className="flex gap-2 pt-4 border-t border-slate-100">
@@ -436,6 +475,59 @@ const Reminders = () => {
                 error={errors.reminderTime?.message}
               />
             </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-2">
+                <RefreshCw className="w-4 h-4 inline mr-1" />
+                Repeat
+              </label>
+              <select {...register('recurrence')} className="input-field">
+                <option value="none">No repeat</option>
+                <option value="daily">Every day</option>
+                <option value="weekly">Specific days each week</option>
+              </select>
+            </div>
+
+            {recurrenceValue === 'weekly' && (
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
+                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Repeat on these days:</p>
+                <div className="flex flex-wrap gap-2">
+                  {WEEKDAYS.map(day => (
+                    <label 
+                      key={day.id}
+                      className={`flex-1 min-w-[60px] cursor-pointer text-center py-2 px-1 rounded-xl border-2 transition-all ${
+                        recurrenceDaysValue.includes(day.id)
+                          ? 'bg-indigo-600 border-indigo-600 text-white shadow-md'
+                          : 'bg-white border-slate-200 text-slate-600 hover:border-indigo-300'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        value={day.id}
+                        className="hidden"
+                        checked={recurrenceDaysValue.includes(day.id)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          const current = [...recurrenceDaysValue];
+                          if (checked) {
+                            setValue('recurrenceDays', [...current, day.id]);
+                          } else {
+                            setValue('recurrenceDays', current.filter(id => id !== day.id));
+                          }
+                        }}
+                      />
+                      <span className="text-xs font-bold">{day.label}</span>
+                    </label>
+                  ))}
+                </div>
+                {errors.recurrenceDays && (
+                  <p className="mt-2 text-sm text-red-600 flex items-center gap-1">
+                    <AlertCircle className="w-4 h-4" />
+                    Select at least one day
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="flex space-x-4">
               <Button type="submit" className="flex-1 !bg-slate-800 hover:!bg-slate-900">

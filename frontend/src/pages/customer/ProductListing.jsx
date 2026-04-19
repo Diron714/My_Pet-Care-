@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import Layout from '../../components/layout/Layout';
 import Loading from '../../components/common/Loading';
 import EmptyState from '../../components/common/EmptyState';
@@ -38,10 +38,16 @@ const ProductListing = () => {
   const [loading, setLoading] = useState(true);
   const [listRefreshing, setListRefreshing] = useState(false);
   const firstFetchRef = useRef(true);
-  const [filters, setFilters] = useState({ category: '' });
+  const [filters, setFilters] = useState({
+    category: '',
+    minPrice: '',
+    maxPrice: '',
+    available: '',
+  });
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const { addToCart } = useCart();
+  const navigate = useNavigate();
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -61,6 +67,10 @@ const ProductListing = () => {
       }
       const params = new URLSearchParams();
       if (filters.category) params.append('category', filters.category);
+      if (filters.minPrice) params.append('minPrice', filters.minPrice);
+      if (filters.maxPrice) params.append('maxPrice', filters.maxPrice);
+      if (filters.available === 'true') params.append('available', 'true');
+      if (filters.available === 'false') params.append('available', 'false');
       if (appliedSearch) params.append('search', appliedSearch);
 
       const response = await api.get(`/products?${params.toString()}`);
@@ -73,7 +83,7 @@ const ProductListing = () => {
       setListRefreshing(false);
       firstFetchRef.current = false;
     }
-  }, [filters.category, appliedSearch]);
+  }, [filters.category, filters.minPrice, filters.maxPrice, filters.available, appliedSearch]);
 
   useEffect(() => {
     loadProducts();
@@ -86,6 +96,10 @@ const ProductListing = () => {
     } else {
       toast.error(result.message);
     }
+  };
+
+  const handlePreBook = (productId) => {
+    navigate('/customer/pre-bookings', { state: { itemType: 'product', itemId: productId } });
   };
 
   const getCategoryIcon = (category) => {
@@ -164,35 +178,71 @@ const ProductListing = () => {
           {/* Filters Sidebar */}
           <aside className="lg:w-72 shrink-0">
             <div className="card p-6">
-              <div className="flex items-center gap-2 mb-6">
-                <Filter className="w-5 h-5 text-slate-500" />
-                <h3 className="font-bold text-lg text-slate-800">Category</h3>
-              </div>
               <div className="space-y-5">
-                <select
-                  value={filters.category}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, category: e.target.value }))}
-                  className="input-field !rounded-xl !py-3"
-                >
-                  <option value="">All Categories</option>
-                  <option value="Food">Food</option>
-                  <option value="Toys">Toys</option>
-                  <option value="Accessories">Accessories</option>
-                  <option value="Grooming">Grooming</option>
-                  <option value="Health">Health</option>
-                </select>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setSearchInput('');
-                    setAppliedSearch('');
-                    setFilters({ category: '' });
-                  }}
-                  className="w-full !rounded-xl !py-3 text-slate-600 hover:text-slate-800"
-                >
-                  <RefreshCw className="w-4 h-4 inline mr-1" />
-                  Reset Filters
-                </Button>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Category</label>
+                  <select
+                    value={filters.category}
+                    onChange={(e) => setFilters((prev) => ({ ...prev, category: e.target.value }))}
+                    className="input-field !rounded-xl !py-3"
+                  >
+                    <option value="">All Categories</option>
+                    <option value="Food">Food</option>
+                    <option value="Toys">Toys</option>
+                    <option value="Accessories">Accessories</option>
+                    <option value="Grooming">Grooming</option>
+                    <option value="Health">Health</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Availability</label>
+                  <select
+                    value={filters.available}
+                    onChange={(e) => setFilters((prev) => ({ ...prev, available: e.target.value }))}
+                    className="input-field !rounded-xl !py-3"
+                  >
+                    <option value="">All Statuses</option>
+                    <option value="true">In Stock</option>
+                    <option value="false">Out of Stock</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Price Range</label>
+                  <div className="flex items-center space-x-3">
+                    <input
+                      type="number"
+                      placeholder="Min"
+                      value={filters.minPrice}
+                      onChange={(e) => setFilters((prev) => ({ ...prev, minPrice: e.target.value }))}
+                      className="input-field !rounded-xl !py-3"
+                    />
+                    <span className="text-slate-400">-</span>
+                    <input
+                      type="number"
+                      placeholder="Max"
+                      value={filters.maxPrice}
+                      onChange={(e) => setFilters((prev) => ({ ...prev, maxPrice: e.target.value }))}
+                      className="input-field !rounded-xl !py-3"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearchInput('');
+                      setAppliedSearch('');
+                      setFilters({ category: '', minPrice: '', maxPrice: '', available: '' });
+                    }}
+                    className="w-full !rounded-xl !py-3 text-slate-600 hover:text-slate-800"
+                  >
+                    <RefreshCw className="w-4 h-4 inline mr-1" />
+                    Reset Filters
+                  </Button>
+                </div>
               </div>
             </div>
           </aside>
@@ -272,12 +322,14 @@ const ProductListing = () => {
                           <div className="absolute top-4 right-4">
                             <span
                               className={`px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider ${
-                                product.stock_quantity > 0
-                                  ? 'bg-emerald-100 text-emerald-700'
-                                  : 'bg-rose-100 text-rose-700'
+                                !product.is_available
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : product.stock_quantity > 0
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : 'bg-rose-100 text-rose-700'
                               }`}
                             >
-                              {product.stock_quantity > 0 ? 'In Stock' : 'Out of Stock'}
+                              {!product.is_available ? 'Unavailable' : product.stock_quantity > 0 ? 'In Stock' : 'Out of Stock'}
                             </span>
                           </div>
                           {product.stock_quantity > 0 && product.stock_quantity < 10 && (
@@ -306,7 +358,7 @@ const ProductListing = () => {
                             <p className="text-2xl font-black text-slate-700">{formatCurrencyLKR(product.price)}</p>
                             <span className="text-xs font-semibold text-slate-400">Stock: {product.stock_quantity}</span>
                           </div>
-                          {product.stock_quantity > 0 && (
+                          {product.is_available && product.stock_quantity > 0 ? (
                             <Button
                               onClick={() => handleAddToCart(product.product_id)}
                               className="w-full !bg-slate-800 hover:!bg-slate-900"
@@ -314,6 +366,16 @@ const ProductListing = () => {
                             >
                               <ShoppingCart className="w-4 h-4 inline mr-2" />
                               Add to Cart
+                            </Button>
+                          ) : (
+                            <Button
+                              onClick={() => handlePreBook(product.product_id)}
+                              variant="outline"
+                              className="w-full"
+                              size="sm"
+                            >
+                              <RefreshCw className="w-4 h-4 inline mr-2" />
+                              Pre-book Now
                             </Button>
                           )}
                         </div>

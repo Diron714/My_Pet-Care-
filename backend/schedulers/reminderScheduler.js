@@ -26,6 +26,7 @@ export const startReminderScheduler = () => {
          LEFT JOIN notifications n
            ON n.notification_type = 'reminder'
           AND n.related_id = r.reminder_id
+          AND DATE(n.created_at) = r.reminder_date
          WHERE 
            r.is_completed = FALSE
            AND n.notification_id IS NULL

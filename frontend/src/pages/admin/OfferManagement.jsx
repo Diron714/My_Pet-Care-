@@ -25,10 +25,32 @@ const OfferManagement = () => {
   const [editingOffer, setEditingOffer] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [products, setProducts] = useState([]);
+  const [pets, setPets] = useState([]);
+  const [doctors, setDoctors] = useState([]);
+  const [targetType, setTargetType] = useState('all');
+  const [selectedItems, setSelectedItems] = useState([]);
+  const [itemSearch, setItemSearch] = useState('');
 
   useEffect(() => {
     loadOffers();
+    loadSelectionData();
   }, []);
+
+  const loadSelectionData = async () => {
+    try {
+      const [prodRes, petRes, docRes] = await Promise.all([
+        api.get('/products'),
+        api.get('/pets'),
+        api.get('/doctors')
+      ]);
+      setProducts(prodRes.data.data || []);
+      setPets(petRes.data.data || []);
+      setDoctors(docRes.data.data || []);
+    } catch (error) {
+      console.error('Error loading selection data:', error);
+    }
+  };
 
   const loadOffers = async () => {
     try {
@@ -55,6 +77,9 @@ const OfferManagement = () => {
       valid_from: formData.get('valid_from'),
       valid_until: formData.get('valid_until'),
       is_active: formData.get('is_active') === 'on',
+      promo_code: formData.get('promo_code') || null,
+      target_type: targetType,
+      target_item_ids: selectedItems,
     };
 
     try {
@@ -161,6 +186,8 @@ const OfferManagement = () => {
           <p className="text-sm font-semibold text-slate-500 uppercase tracking-widest">Offers Overview</p>
           <Button onClick={() => {
             setEditingOffer(null);
+            setTargetType('all');
+            setSelectedItems([]);
             setShowForm(true);
           }} size="sm" className="!bg-slate-800 hover:!bg-slate-900 shadow-lg">
             <Plus className="w-4 h-4 inline mr-2" />
@@ -233,15 +260,23 @@ const OfferManagement = () => {
                         <DiscountIcon className="w-6 h-6 text-white" />
                       </div>
                       <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-1">
+                        <div className="flex items-center gap-2 mb-1 flex-wrap">
                           <h3 className="font-bold text-lg text-slate-900">{offer.title}</h3>
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${active
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : expired
-                                ? 'bg-rose-100 text-rose-700'
-                                : 'bg-slate-100 text-slate-700'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : expired
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-slate-100 text-slate-700'
                             }`}>
                             {active ? 'Active' : expired ? 'Expired' : 'Inactive'}
+                          </span>
+                          {offer.promo_code && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-100 text-indigo-700 border border-indigo-200">
+                              Code: {offer.promo_code}
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200">
+                            Targets: {offer.target_type === 'all' ? 'All Items' : offer.target_type === 'appointments' ? 'Doctor Appointments' : offer.target_type}
                           </span>
                         </div>
                         <p className="text-sm text-slate-600 leading-relaxed">{offer.description}</p>
@@ -302,7 +337,18 @@ const OfferManagement = () => {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => {
+                        onClick={async () => {
+                          setTargetType(offer.target_type || 'all');
+                          if (offer.target_type !== 'all') {
+                            try {
+                              const res = await api.get(`/offers/${offer.offer_id}/targets`);
+                              setSelectedItems(res.data.data || []);
+                            } catch (e) {
+                              console.error(e);
+                            }
+                          } else {
+                            setSelectedItems([]);
+                          }
                           setEditingOffer(offer);
                           setShowForm(true);
                         }}
@@ -337,21 +383,30 @@ const OfferManagement = () => {
           size="lg"
         >
           <form onSubmit={handleSubmit} className="space-y-5">
-            <div className="p-4 bg-amber-50 rounded-xl border border-amber-100">
+            <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-100">
               <div className="flex items-center gap-2 mb-2">
-                <Gift className="w-5 h-5 text-amber-600" />
-                <p className="text-sm font-semibold text-amber-700">Create a new promotional offer</p>
+                <Sparkles className="w-5 h-5 text-indigo-600" />
+                <p className="text-sm font-semibold text-indigo-700">Campaign Details</p>
               </div>
-              <p className="text-xs text-amber-600">Fill in the details below to create an attractive offer for your customers</p>
+              <p className="text-xs text-indigo-600">Configure your promotional offer with specific targeting and unique codes.</p>
             </div>
 
-            <Input
-              label="Offer Title"
-              name="title"
-              defaultValue={editingOffer?.title || ''}
-              required
-              placeholder="e.g., Summer Sale - 25% Off"
-            />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Input
+                label="Offer Title"
+                name="title"
+                defaultValue={editingOffer?.title || ''}
+                required
+                placeholder="e.g., Summer Sale - 25% Off"
+              />
+              <Input
+                label="Promo Code (Optional)"
+                name="promo_code"
+                defaultValue={editingOffer?.promo_code || ''}
+                placeholder="e.g., SAVE20"
+                icon={Tag}
+              />
+            </div>
 
             <div>
               <label className="block text-sm font-semibold text-slate-700 mb-2">Description</label>
@@ -437,6 +492,119 @@ const OfferManagement = () => {
               <label htmlFor="is_active" className="text-sm font-semibold text-slate-700 cursor-pointer">
                 Activate this offer immediately
               </label>
+            </div>
+
+            {/* Targeting Section */}
+            <div className="space-y-4 pt-4 border-t border-slate-100">
+              <div className="flex items-center gap-2">
+                <TrendingUp className="w-5 h-5 text-slate-600" />
+                <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Targeting & Scope</h3>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-2">Target Scope</label>
+                <select 
+                  className="input-field" 
+                  value={targetType}
+                  onChange={(e) => {
+                    setTargetType(e.target.value);
+                    setSelectedItems([]);
+                  }}
+                >
+                  <option value="all">🌐 All Products & Pets</option>
+                  <option value="products">🛍️ Specific Products</option>
+                  <option value="pets">🐾 Specific Pets</option>
+                  <option value="appointments">👨‍⚕️ Doctor Appointments</option>
+                </select>
+              </div>
+
+              {targetType !== 'all' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-sm font-bold text-slate-700">
+                      Select {targetType.charAt(0).toUpperCase() + targetType.slice(1)}
+                    </label>
+                    <button 
+                      type="button"
+                      onClick={() => setSelectedItems([])}
+                      className="text-xs font-bold text-rose-600 hover:text-rose-700"
+                    >
+                      Clear Selection ({selectedItems.length})
+                    </button>
+                  </div>
+                  
+                  <div className="p-4 bg-slate-50 rounded-xl border-2 border-dashed border-slate-200">
+                    <input 
+                      type="text"
+                      className="input-field mb-3"
+                      placeholder={`Search ${targetType}...`}
+                      value={itemSearch}
+                      onChange={(e) => setItemSearch(e.target.value)}
+                    />
+                    
+                    <div className="max-h-48 overflow-y-auto space-y-2 pr-2 custom-scrollbar">
+                      {(targetType === 'products' ? products : targetType === 'pets' ? pets : doctors)
+                        .filter(item => {
+                          const name = item.name || (item.first_name ? `Dr. ${item.first_name} ${item.last_name}` : '') || (item.user ? `${item.user.first_name} ${item.user.last_name}` : '');
+                          return name.toLowerCase().includes(itemSearch.toLowerCase());
+                        })
+                        .map(item => {
+                          const id = targetType === 'products' ? item.product_id : targetType === 'pets' ? item.pet_id : item.doctor_id;
+                          const name = item.name || (item.first_name ? `Dr. ${item.first_name} ${item.last_name}` : '') || (item.user ? `${item.user.first_name} ${item.user.last_name}` : '');
+                          const isSelected = selectedItems.includes(id);
+
+                          return (
+                            <div 
+                              key={id}
+                              onClick={() => {
+                                if (isSelected) {
+                                  setSelectedItems(selectedItems.filter(i => i !== id));
+                                } else {
+                                  setSelectedItems([...selectedItems, id]);
+                                }
+                              }}
+                              className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-all border ${
+                                isSelected ? 'bg-indigo-50 border-indigo-200' : 'bg-white border-slate-200 hover:border-slate-300'
+                              }`}
+                            >
+                              <span className="text-sm font-medium text-slate-700">{name}</span>
+                              {isSelected ? (
+                                <CheckCircle className="w-4 h-4 text-indigo-600" />
+                              ) : (
+                                <Plus className="w-4 h-4 text-slate-300" />
+                              )}
+                            </div>
+                          );
+                        })}
+                    </div>
+                    
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {selectedItems.length > 0 && (
+                        <p className="text-xs text-slate-500 w-full mb-1">Selected ({selectedItems.length}):</p>
+                      )}
+                      {selectedItems.map(id => {
+                        const item = [...products, ...pets, ...doctors].find(i => 
+                          (i.product_id === id) || (i.pet_id === id) || (i.doctor_id === id)
+                        );
+                        if (!item) return null;
+                        const name = item.name || (item.first_name ? `Dr. ${item.first_name} ${item.last_name}` : '') || (item.user ? `${item.user.first_name} ${item.user.last_name}` : '');
+                        return (
+                          <span key={id} className="inline-flex items-center gap-1 px-2 py-1 bg-indigo-100 text-indigo-700 rounded-md text-[10px] font-bold">
+                            {name}
+                            <XCircle 
+                              className="w-3 h-3 cursor-pointer" 
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedItems(selectedItems.filter(i => i !== id));
+                              }}
+                            />
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex space-x-4 pt-2">

@@ -82,26 +82,26 @@ const Orders = () => {
 
         {/* Statistics */}
         {orders.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-            <div className="card card-muted">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div className="card card-muted group hover:shadow-xl transition-all duration-300">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Total Orders</p>
-                  <p className="text-3xl font-black text-slate-900">{totalOrders}</p>
+                  <p className="text-3xl font-black text-slate-900 leading-none">{totalOrders}</p>
                 </div>
-                <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-slate-700 to-slate-800 flex items-center justify-center shadow-lg">
-                  <ShoppingCart className="w-6 h-6 text-white" />
+                <div className="h-14 w-14 rounded-2xl bg-gradient-to-br from-slate-700 to-slate-800 flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform duration-300">
+                  <ShoppingCart className="w-7 h-7 text-white" />
                 </div>
               </div>
             </div>
-            <div className="card card-muted">
+            <div className="card card-muted group hover:shadow-xl transition-all duration-300">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Total Spent</p>
-                  <p className="text-3xl font-black text-slate-600">{formatCurrencyLKR(totalSpent)}</p>
+                  <p className="text-3xl font-black text-emerald-600 leading-none">{formatCurrencyLKR(totalSpent)}</p>
                 </div>
-                <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-600 flex items-center justify-center shadow-lg">
-                  <Package className="w-6 h-6 text-white" />
+                <div className="h-14 w-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-600 flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform duration-300">
+                  <Package className="w-7 h-7 text-white" />
                 </div>
               </div>
             </div>
@@ -141,7 +141,11 @@ const Orders = () => {
             <EmptyState
               icon={FileText}
               title="No orders found"
-              message="You haven't placed any orders yet"
+              message={filter === 'all' ? "You haven't placed any orders yet." : `No orders found with status "${filter}".`}
+              primaryAction={{
+                label: "Back to Shop",
+                onClick: () => window.location.href = '/customer/pets'
+              }}
             />
           </div>
         ) : (
@@ -157,15 +161,19 @@ const Orders = () => {
                       </div>
                       <div className="flex-1">
                         <div className="flex items-center gap-3 mb-2">
-                          <h3 className="font-bold text-lg text-slate-900">Order #{order.order_number}</h3>
-                          <span className={`px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider flex items-center gap-1 ${getStatusColor(order.order_status)}`}>
+                          <h3 className="font-bold text-lg text-slate-900 leading-tight">Order #{order.order_number}</h3>
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 ${getStatusColor(order.order_status)}`}>
                             <StatusIcon className="w-3 h-3" />
                             {order.order_status}
                           </span>
-                          <span className={`px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider ${getStatusColor(order.payment_status)}`}>
-                            {order.payment_status}
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${getStatusColor(order.payment_status)}`}>
+                            Pmt: {order.payment_status}
                           </span>
                         </div>
+                        <p className="text-xs text-slate-500 font-medium mb-3 flex items-center gap-1.5 capitalize">
+                          <Package className="w-3.5 h-3.5" />
+                          {order.payment_method?.replace(/_/g, ' ')}
+                        </p>
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
                           <div className="flex items-center gap-2 text-slate-600">
                             <Calendar className="w-4 h-4 text-slate-400" />

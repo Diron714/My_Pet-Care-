@@ -72,71 +72,104 @@ export const getOfferById = async (req, res) => {
 
 // POST /api/offers - Create new offer (Admin only)
 export const createOffer = async (req, res) => {
-  try {
-    const { title, description, discount_type, discount_value, min_purchase, max_discount, valid_from, valid_until, is_active } = req.body;
-    const created_by = req.user.userId;
+    const connection = await pool.getConnection();
+    try {
+        await connection.beginTransaction();
 
-    // Validate required fields
-    if (!title || !discount_type || !discount_value || !valid_from || !valid_until) {
-      return res.status(400).json({
-        success: false,
-        message: 'Missing required fields'
-      });
-    }
+        const {
+            title, description, discount_type, discount_value, min_purchase,
+            max_discount, valid_from, valid_until, is_active,
+            promo_code, target_type, target_item_ids = []
+        } = req.body;
+        const created_by = req.user.userId;
 
-    const validTypes = ['percentage', 'fixed_amount', 'loyalty_points'];
-    if (!validTypes.includes(discount_type)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid discount type'
-      });
-    }
+        // Validate required fields
+        if (!title || !discount_type || !discount_value || !valid_from || !valid_until) {
+            await connection.rollback();
+            return res.status(400).json({
+                success: false,
+                message: 'Missing required fields'
+            });
+        }
 
-    const [result] = await pool.query(
-      `INSERT INTO offers (title, description, discount_type, discount_value, min_purchase, max_discount, valid_from, valid_until, is_active, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [title, description || null, discount_type, discount_value, min_purchase || 0, max_discount || null, valid_from, valid_until, is_active !== false, created_by]
-    );
+        const validTypes = ['percentage', 'fixed_amount', 'loyalty_points'];
+        if (!validTypes.includes(discount_type)) {
+            await connection.rollback();
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid discount type'
+            });
+        }
 
-    // Log action
-    await pool.query(
-      `INSERT INTO audit_logs (user_id, action_type, entity_type, entity_id, description)
+        const [result] = await connection.query(
+            `INSERT INTO offers (title, description, discount_type, discount_value, min_purchase, max_discount, valid_from, valid_until, is_active, created_by, promo_code, target_type)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [title, description || null, discount_type, discount_value, min_purchase || 0, max_discount || null, valid_from, valid_until, is_active !== false, created_by, promo_code || null, target_type || 'all']
+        );
+
+        const offerId = result.insertId;
+
+        // Handle targeting
+        if (target_type !== 'all' && target_item_ids.length > 0) {
+            const values = target_item_ids.map(itemId => [offerId, itemId]);
+            await connection.query(
+                `INSERT INTO offer_targets (offer_id, item_id) VALUES ?`,
+                [values]
+            );
+        }
+
+        // Log action
+        await connection.query(
+            `INSERT INTO audit_logs (user_id, action_type, entity_type, entity_id, description)
        VALUES (?, 'CREATE', 'offer', ?, ?)`,
-      [created_by, result.insertId, `Created offer: ${title}`]
-    );
+            [created_by, offerId, `Created offer: ${title}`]
+        );
 
-    res.status(201).json({
-      success: true,
-      message: 'Offer created successfully',
-      data: { offer_id: result.insertId }
-    });
-  } catch (error) {
-    console.error('Create offer error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Error creating offer',
-      error: error.message
-    });
-  }
+        await connection.commit();
+
+        res.status(201).json({
+            success: true,
+            message: 'Offer created successfully',
+            data: { offer_id: offerId }
+        });
+    } catch (error) {
+        await connection.rollback();
+        console.error('Create offer error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Error creating offer',
+            error: error.message
+        });
+    } finally {
+        connection.release();
+    }
 };
 
 // PUT /api/offers/:id - Update offer (Admin only)
 export const updateOffer = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { title, description, discount_type, discount_value, min_purchase, max_discount, valid_from, valid_until, is_active } = req.body;
+    const connection = await pool.getConnection();
+    try {
+        await connection.beginTransaction();
 
-    // Check if offer exists
-    const [existing] = await pool.query(`SELECT offer_id FROM offers WHERE offer_id = ?`, [id]);
-    if (existing.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Offer not found'
-      });
-    }
+        const { id } = req.params;
+        const {
+            title, description, discount_type, discount_value, min_purchase,
+            max_discount, valid_from, valid_until, is_active,
+            promo_code, target_type, target_item_ids = []
+        } = req.body;
 
-    await pool.query(
-      `UPDATE offers SET 
+        // Check if offer exists
+        const [existing] = await connection.query(`SELECT offer_id FROM offers WHERE offer_id = ?`, [id]);
+        if (existing.length === 0) {
+            await connection.rollback();
+            return res.status(404).json({
+                success: false,
+                message: 'Offer not found'
+            });
+        }
+
+        await connection.query(
+            `UPDATE offers SET 
         title = COALESCE(?, title),
         description = COALESCE(?, description),
         discount_type = COALESCE(?, discount_type),
@@ -146,29 +179,47 @@ export const updateOffer = async (req, res) => {
         valid_from = COALESCE(?, valid_from),
         valid_until = COALESCE(?, valid_until),
         is_active = COALESCE(?, is_active),
+        promo_code = ?,
+        target_type = COALESCE(?, target_type),
         updated_at = NOW()
        WHERE offer_id = ?`,
-      [title, description, discount_type, discount_value, min_purchase, max_discount, valid_from, valid_until, is_active, id]
-    );
+            [title, description, discount_type, discount_value, min_purchase, max_discount, valid_from, valid_until, is_active, promo_code || null, target_type, id]
+        );
 
-    // Log action
-    await pool.query(
-      `INSERT INTO audit_logs (user_id, action_type, entity_type, entity_id, description)
+        // Update targeting items
+        await connection.query(`DELETE FROM offer_targets WHERE offer_id = ?`, [id]);
+        if (target_type !== 'all' && target_item_ids.length > 0) {
+            const values = target_item_ids.map(itemId => [id, itemId]);
+            await connection.query(
+                `INSERT INTO offer_targets (offer_id, item_id) VALUES ?`,
+                [values]
+            );
+        }
+
+        // Log action
+        await connection.query(
+            `INSERT INTO audit_logs (user_id, action_type, entity_type, entity_id, description)
        VALUES (?, 'UPDATE', 'offer', ?, ?)`,
-      [req.user.userId, id, `Updated offer ID: ${id}`]
-    );
+            [req.user.userId, id, `Updated offer ID: ${id}`]
+        );
 
-    res.json({
-      success: true,
-      message: 'Offer updated successfully'
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'Error updating offer',
-      error: error.message
-    });
-  }
+        await connection.commit();
+
+        res.json({
+            success: true,
+            message: 'Offer updated successfully'
+        });
+    } catch (error) {
+        await connection.rollback();
+        console.error('Update offer error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Error updating offer',
+            error: error.message
+        });
+    } finally {
+        connection.release();
+    }
 };
 
 // DELETE /api/offers/:id - Delete offer (Admin only)
@@ -207,92 +258,90 @@ export const deleteOffer = async (req, res) => {
   }
 };
 
-// POST /api/offers/:id/redeem - Redeem offer (Customer)
-export const redeemOffer = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { order_id } = req.body;
-    const userId = req.user.userId;
+// GET /api/offers/validate - Validate a promo code
+export const validatePromoCode = async (req, res) => {
+    try {
+        const { code, target_type, item_ids = [], subtotal } = req.body;
 
-    // Get customer
-    const [customers] = await pool.query(
-      `SELECT customer_id FROM customers WHERE user_id = ?`,
-      [userId]
-    );
+        if (!code) {
+            return res.status(400).json({ success: false, message: 'Promo code is required' });
+        }
 
-    if (customers.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Customer profile not found'
-      });
-    }
+        // Find offer by code
+        const [offers] = await pool.query(
+            `SELECT * FROM offers 
+             WHERE promo_code = ? AND is_active = TRUE 
+             AND valid_from <= NOW() AND valid_until >= NOW()`,
+            [code]
+        );
 
-    // Get offer
-    const [offers] = await pool.query(
-      `SELECT * FROM offers WHERE offer_id = ? AND is_active = TRUE AND valid_from <= NOW() AND valid_until >= NOW()`,
-      [id]
-    );
+        if (offers.length === 0) {
+            return res.status(404).json({ success: false, message: 'Invalid or expired promo code' });
+        }
 
-    if (offers.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Offer not found or expired'
-      });
-    }
+        const offer = offers[0];
 
-    const offer = offers[0];
+        // 1. Check target type
+        if (target_type && offer.target_type !== 'all' && offer.target_type !== target_type) {
+            return res.status(400).json({
+                success: false,
+                message: `This code is not valid for ${target_type.replace('_', ' ')}`
+            });
+        }
 
-    // If an order is provided, ensure it belongs to the requesting customer.
-    if (order_id) {
-      const [orders] = await pool.query(
-        `SELECT order_id FROM orders WHERE order_id = ? AND customer_id = ?`,
-        [order_id, customers[0].customer_id]
-      );
-      if (orders.length === 0) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid order for this customer'
+        // 2. Check specific items if not 'all'
+        if (offer.target_type !== 'all' && item_ids.length > 0) {
+            const [targets] = await pool.query(
+                `SELECT item_id FROM offer_targets WHERE offer_id = ?`,
+                [offer.offer_id]
+            );
+            const targetIds = targets.map(t => t.item_id);
+
+            // For pets/products, check if at least one item in card is eligible
+            // Or for appointments, check if the doctor is eligible
+            const hasEligibleItem = item_ids.some(id => targetIds.includes(parseInt(id)));
+
+            if (!hasEligibleItem) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'This offer does not apply to the selected items/doctor'
+                });
+            }
+        }
+
+        // 3. Check min purchase
+        if (subtotal && subtotal < offer.min_purchase) {
+            return res.status(400).json({
+                success: false,
+                message: `Minimum purchase amount of ${offer.min_purchase} LKR required`
+            });
+        }
+
+        res.json({
+            success: true,
+            message: 'Promo code applied successfully!',
+            data: offer
         });
-      }
+    } catch (error) {
+        console.error('Validate promo code error:', error);
+        res.status(500).json({ success: false, message: 'Server error' });
     }
+};
 
-    // Check if already redeemed
-    const [existingRedemption] = await pool.query(
-      `SELECT redemption_id FROM offer_redemptions WHERE offer_id = ? AND customer_id = ?`,
-      [id, customers[0].customer_id]
-    );
-
-    if (existingRedemption.length > 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Offer already redeemed'
-      });
+// Helper function to fetch targets for an offer
+export const getOfferTargets = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const [targets] = await pool.query(
+            `SELECT item_id FROM offer_targets WHERE offer_id = ?`,
+            [id]
+        );
+        res.json({
+            success: true,
+            data: targets.map(t => t.item_id)
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: 'Error fetching targets' });
     }
-
-    // Calculate discount
-    let discountApplied = offer.discount_value;
-    if (offer.max_discount && discountApplied > offer.max_discount) {
-      discountApplied = offer.max_discount;
-    }
-
-    // Record redemption
-    await pool.query(
-      `INSERT INTO offer_redemptions (offer_id, customer_id, order_id, discount_applied)
-       VALUES (?, ?, ?, ?)`,
-      [id, customers[0].customer_id, order_id, discountApplied]
-    );
-
-    res.json({
-      success: true,
-      message: 'Offer redeemed successfully',
-      data: { discount_applied: discountApplied }
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'Error redeeming offer',
-      error: error.message
-    });
-  }
 };
 

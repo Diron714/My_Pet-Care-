@@ -21,7 +21,7 @@ const formatCurrencyLKR = (amount) => {
   }).format(parseMoney(amount));
 };
 
-const SEARCH_MIN_CHARS = 2;
+const SEARCH_MIN_CHARS = 1;
 const SEARCH_DEBOUNCE_MS = 400;
 
 const OrderManagement = () => {
@@ -31,6 +31,8 @@ const OrderManagement = () => {
   const firstFetchRef = useRef(true);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [showStatusModal, setShowStatusModal] = useState(false);
+  const [showDetailsModal, setShowDetailsModal] = useState(false);
+
   const [filters, setFilters] = useState({
     status: '',
     paymentStatus: '',
@@ -80,9 +82,12 @@ const OrderManagement = () => {
     loadOrders();
   }, [loadOrders]);
 
-  const handleUpdateStatus = async (orderId, newStatus) => {
+  const handleUpdateStatus = async (orderId, newStatus, newPaymentStatus) => {
     try {
-      await api.put(`/orders/${orderId}/status`, { status: newStatus });
+      await api.put(`/orders/${orderId}/status`, { 
+        status: newStatus,
+        payment_status: newPaymentStatus 
+      });
       toast.success('Order status updated');
       setShowStatusModal(false);
       setSelectedOrder(null);
@@ -164,7 +169,7 @@ const OrderManagement = () => {
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Paid Orders</p>
                 <p className="text-2xl font-black text-emerald-600">{paidOrders}</p>
               </div>
-              <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center shadow-lg">
+              <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-600 flex items-center justify-center shadow-lg">
                 <CheckCircle className="w-6 h-6 text-white" />
               </div>
             </div>
@@ -359,7 +364,7 @@ const OrderManagement = () => {
                         size="sm"
                         onClick={() => {
                           setSelectedOrder(order);
-                          // Show order details
+                          setShowDetailsModal(true);
                         }}
                       >
                         <Eye className="w-4 h-4 inline mr-1" />
@@ -443,8 +448,7 @@ const OrderManagement = () => {
                   onClick={() => {
                     const orderStatus = document.getElementById('orderStatus').value;
                     const paymentStatus = document.getElementById('paymentStatus').value;
-                    handleUpdateStatus(selectedOrder.order_id, orderStatus);
-                    // Also update payment status if needed
+                    handleUpdateStatus(selectedOrder.order_id, orderStatus, paymentStatus);
                   }}
                 >
                   <CheckCircle className="w-4 h-4 inline mr-2" />
@@ -458,6 +462,123 @@ const OrderManagement = () => {
                   }}
                 >
                   Cancel
+                </Button>
+              </div>
+            </div>
+          </Modal>
+        )}
+        {/* Order Details Modal */}
+        {showDetailsModal && selectedOrder && (
+          <Modal
+            isOpen={showDetailsModal}
+            onClose={() => {
+              setShowDetailsModal(false);
+              setSelectedOrder(null);
+            }}
+            title={`Order Details: ${selectedOrder.order_number}`}
+            size="xl"
+          >
+            <div className="space-y-6">
+              {/* Header Info */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100/50">
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="h-8 w-8 rounded-lg bg-slate-200 flex items-center justify-center">
+                      <User className="w-4 h-4 text-slate-600" />
+                    </div>
+                    <h4 className="font-bold text-slate-800">Customer Information</h4>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-slate-900">{selectedOrder.customer?.user?.first_name} {selectedOrder.customer?.user?.last_name}</p>
+                    <p className="text-xs text-slate-500">{selectedOrder.customer?.user?.email}</p>
+                    <p className="text-xs text-slate-500">{selectedOrder.customer?.user?.phone || 'No phone provided'}</p>
+                  </div>
+                </div>
+                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100/50">
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="h-8 w-8 rounded-lg bg-slate-200 flex items-center justify-center">
+                      <Truck className="w-4 h-4 text-slate-600" />
+                    </div>
+                    <h4 className="font-bold text-slate-800">Shipping Address</h4>
+                  </div>
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    {selectedOrder.shipping_address || 'No shipping address provided'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Items List */}
+              <div className="border border-slate-100 rounded-2xl overflow-hidden">
+                <div className="bg-slate-50/50 px-4 py-3 border-b border-slate-100">
+                  <h4 className="font-bold text-slate-800 flex items-center gap-2 text-sm uppercase tracking-wider">
+                    <Package className="w-4 h-4" />
+                    Order Items ({selectedOrder.items?.length || 0})
+                  </h4>
+                </div>
+                <div className="max-h-[300px] overflow-y-auto divide-y divide-slate-50">
+                  {(selectedOrder.items || []).map((item, idx) => (
+                    <div key={idx} className="p-4 flex items-center justify-between hover:bg-slate-50/30 transition-colors">
+                      <div className="flex items-center gap-3">
+                        <div className="h-12 w-12 rounded-xl bg-slate-100 flex items-center justify-center flex-shrink-0 text-[10px] font-black text-slate-400">
+                          {item.item_type === 'pet' ? 'PET' : 'ITEM'}
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-slate-900">{item.item_name}</p>
+                          <p className="text-xs text-slate-500">Qty: {item.quantity} × {formatCurrencyLKR(item.unit_price)}</p>
+                        </div>
+                      </div>
+                      <p className="font-bold text-slate-900">{formatCurrencyLKR(item.subtotal)}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Price Breakdown */}
+              <div className="bg-slate-900 rounded-2xl p-6 text-white shadow-xl shadow-slate-900/10">
+                <div className="space-y-2">
+                  <div className="flex justify-between text-sm text-slate-400">
+                    <span>Total Subtotal</span>
+                    <span className="font-medium">{formatCurrencyLKR(selectedOrder.total_amount)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm text-rose-400">
+                    <span>Discount Applied</span>
+                    <span className="font-medium">-{formatCurrencyLKR(selectedOrder.discount_amount)}</span>
+                  </div>
+                  <div className="pt-3 border-t border-slate-800 flex justify-between items-end">
+                    <div>
+                      <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1">Final Amount</p>
+                      <p className="text-3xl font-black text-emerald-400 leading-none">
+                        {formatCurrencyLKR(selectedOrder.final_amount)}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1">Payment Method</p>
+                      <p className="text-sm font-bold text-slate-100 capitalize">{selectedOrder.payment_method?.replace(/_/g, ' ') || 'N/A'}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-4">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setShowDetailsModal(false);
+                    setSelectedOrder(null);
+                  }}
+                  className="!px-8"
+                >
+                  Close
+                </Button>
+                <Button
+                  onClick={() => {
+                    setShowDetailsModal(false);
+                    setShowStatusModal(true);
+                  }}
+                  className="!bg-slate-800 hover:!bg-slate-900"
+                >
+                  <Edit className="w-4 h-4 inline mr-2" />
+                  Edit Status
                 </Button>
               </div>
             </div>

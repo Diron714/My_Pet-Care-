@@ -77,7 +77,7 @@ export const getAllOrders = async (req, res) => {
     if (orders.length > 0) {
       const orderIds = orders.map(o => o.order_id);
       const [allItems] = await pool.query(
-        `SELECT order_id, item_type, item_id, item_name, quantity, unit_price, subtotal 
+        `SELECT order_item_id, order_id, item_type, item_id, item_name, quantity, unit_price, subtotal 
          FROM order_items 
          WHERE order_id IN (?)`,
         [orderIds]
@@ -398,7 +398,7 @@ export const createOrder = async (req, res) => {
     await connection.beginTransaction();
 
     const userId = req.user.userId;
-    const { shipping_address, payment_method, loyalty_points_used = 0 } = req.body;
+    const { shipping_address, payment_method, loyalty_points_used = 0, offer_id, promo_code } = req.body;
 
     // Get customer
     const [customers] = await connection.query(
@@ -474,9 +474,61 @@ export const createOrder = async (req, res) => {
       totalAmount += item.price * item.quantity;
     }
 
-    // Calculate discount from loyalty points (1 point = 1 LKR)
-    const pointsDiscount = Math.min(loyalty_points_used, customer.loyalty_points, totalAmount * 0.2); // Max 20% discount
-    const finalAmount = totalAmount - pointsDiscount;
+    // Calculate offer discount
+    let offerDiscount = 0;
+    let appliedOfferId = offer_id;
+
+    if (promo_code || offer_id) {
+      let offerQuery = `SELECT * FROM offers WHERE is_active = TRUE AND valid_from <= NOW() AND valid_until >= NOW()`;
+      const offerParams = [];
+
+      if (promo_code) {
+        offerQuery += ` AND promo_code = ?`;
+        offerParams.push(promo_code);
+      } else {
+        offerQuery += ` AND offer_id = ?`;
+        offerParams.push(offer_id);
+      }
+
+      const [offers] = await connection.query(offerQuery, offerParams);
+
+      if (offers.length > 0) {
+        const offer = offers[0];
+        appliedOfferId = offer.offer_id;
+
+        // Validation 1: Target Type
+        let isEligible = offer.target_type === 'all';
+        if (!isEligible) {
+          const [targets] = await connection.query(`SELECT item_id FROM offer_targets WHERE offer_id = ?`, [offer.offer_id]);
+          const targetIds = targets.map(t => t.item_id);
+
+          if (offer.target_type === 'pets' || offer.target_type === 'products') {
+            const itemType = offer.target_type === 'pets' ? 'pet' : 'product';
+            isEligible = cartItems.some(item => item.item_type === itemType && targetIds.includes(item.item_id));
+          }
+        }
+
+        // Validation 2: Min Purchase
+        if (isEligible && totalAmount >= offer.min_purchase) {
+          if (offer.discount_type === 'percentage') {
+            offerDiscount = (totalAmount * offer.discount_value) / 100;
+          } else if (offer.discount_type === 'fixed_amount') {
+            offerDiscount = offer.discount_value;
+          } else if (offer.discount_type === 'loyalty_points') {
+            // Special case if needed
+          }
+
+          if (offer.max_discount && offerDiscount > offer.max_discount) {
+            offerDiscount = offer.max_discount;
+          }
+        }
+      }
+    }
+
+    // Calculate total discount
+    const pointsDiscount = Math.min(loyalty_points_used, customer.loyalty_points, (totalAmount - offerDiscount) * 0.2); // Max 20% on remaining
+    const totalDiscountAmount = offerDiscount + pointsDiscount;
+    const finalAmount = Math.max(0, totalAmount - totalDiscountAmount);
 
     // Calculate loyalty points earned (1% of final amount)
     const pointsEarned = Math.floor(finalAmount * 0.01);
@@ -505,11 +557,20 @@ export const createOrder = async (req, res) => {
       `INSERT INTO orders (order_number, customer_id, total_amount, discount_amount, loyalty_points_used, 
                           final_amount, shipping_address, payment_method, payment_status, order_status, loyalty_points_earned)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [orderNumber, customer.customer_id, totalAmount, pointsDiscount, loyalty_points_used, 
+      [orderNumber, customer.customer_id, totalAmount, totalDiscountAmount, loyalty_points_used, 
        finalAmount, shipping_address, payment_method, initialPaymentStatus, initialOrderStatus, pointsEarned]
     );
 
     const orderId = orderResult.insertId;
+
+    // Record offer redemption if applied
+    if (offerDiscount > 0 && appliedOfferId) {
+      await connection.query(
+        `INSERT INTO offer_redemptions (offer_id, customer_id, order_id, discount_applied)
+         VALUES (?, ?, ?, ?)`,
+        [appliedOfferId, customer.customer_id, orderId, offerDiscount]
+      );
+    }
 
     // Create order items
     for (const item of cartItems) {

@@ -151,6 +151,9 @@ const Checkout = () => {
   const [selectedOffer, setSelectedOffer] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState('cash_on_delivery');
   const [loyaltyPointsUsed, setLoyaltyPointsUsed] = useState(0);
+  const [promoCode, setPromoCode] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState(null);
+  const [promoLoading, setPromoLoading] = useState(false);
 
   const {
     register,
@@ -170,10 +173,33 @@ const Checkout = () => {
 
   const loadOffers = async () => {
     try {
-      const response = await api.get('/offers');
-      setOffers(response.data.data || []);
+      const response = await api.get('/offers', { params: { active: 'true' } });
+      // Only show public offers (no promo code required)
+      const publicOffers = (response.data.data || []).filter(o => !o.promo_code);
+      setOffers(publicOffers);
     } catch (error) {
       console.error('Error loading offers:', error);
+    }
+  };
+
+  const handleApplyPromo = async () => {
+    if (!promoCode.trim()) return;
+    setPromoLoading(true);
+    try {
+      const response = await api.post('/offers/validate-promo', {
+        code: promoCode,
+        target_type: null, // Unified check
+        item_ids: cartItems.map(i => i.item_id),
+        subtotal: cartTotal
+      });
+      setAppliedPromo(response.data.data);
+      setSelectedOffer(null); // Clear radio selection if promo applied
+      toast.success('Promo code applied!');
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Invalid promo code');
+      setAppliedPromo(null);
+    } finally {
+      setPromoLoading(false);
     }
   };
 
@@ -187,7 +213,8 @@ const Checkout = () => {
     return 0;
   };
 
-  const discountAmount = selectedOffer ? calculateDiscount(selectedOffer) : 0;
+  const activeOffer = appliedPromo || selectedOffer;
+  const discountAmount = activeOffer ? calculateDiscount(activeOffer) : 0;
   const finalAmount = Math.max(0, cartTotal - discountAmount - (loyaltyPointsUsed * 0.01));
 
   const onSubmit = async (data) => {
@@ -203,6 +230,8 @@ const Checkout = () => {
         shipping_address: `${data.address}, ${data.city}, ${data.state} ${data.zip}`,
         payment_method: paymentMethod,
         loyalty_points_used: loyaltyPointsUsed,
+        offer_id: activeOffer?.offer_id,
+        promo_code: appliedPromo?.promo_code
       });
 
       if (orderResponse.data.success) {
@@ -418,11 +447,52 @@ const Checkout = () => {
               </div>
 
               {/* Available Offers */}
-              {offers.length > 0 && (
+              <div className="card">
+                <div className="flex items-center gap-2 mb-6">
+                  <Tag className="w-5 h-5 text-indigo-600" />
+                  <h2 className="text-xl font-bold text-slate-900">Promo Code</h2>
+                </div>
+                <div className="flex gap-2">
+                  <div className="flex-1">
+                    <Input
+                      placeholder="Enter promo code"
+                      value={promoCode}
+                      onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                      className="!mb-0 uppercase"
+                    />
+                  </div>
+                  <Button 
+                    type="button" 
+                    onClick={handleApplyPromo} 
+                    loading={promoLoading}
+                    className="!bg-indigo-600 hover:!bg-indigo-700 !px-6"
+                  >
+                    Apply
+                  </Button>
+                </div>
+                {appliedPromo && (
+                  <div className="mt-4 p-3 bg-indigo-50 border border-indigo-200 rounded-xl flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-bold text-indigo-900">Applied: {appliedPromo.title}</p>
+                      <p className="text-xs text-indigo-600">{appliedPromo.description}</p>
+                    </div>
+                    <Button 
+                      variant="outline" 
+                      size="sm" 
+                      onClick={() => setAppliedPromo(null)}
+                      className="!text-rose-600 border-rose-100 hover:bg-rose-50"
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              {offers.length > 0 && !appliedPromo && (
                 <div className="card">
                   <div className="flex items-center gap-2 mb-6">
                     <Gift className="w-5 h-5 text-slate-600" />
-                    <h2 className="text-xl font-bold text-slate-900">Available Offers</h2>
+                    <h2 className="text-xl font-bold text-slate-900">Recommended Offers</h2>
                   </div>
                   <div className="space-y-3">
                     {offers.map((offer) => {
@@ -439,7 +509,10 @@ const Checkout = () => {
                             type="radio"
                             name="offer"
                             checked={selectedOffer?.offer_id === offer.offer_id}
-                            onChange={() => setSelectedOffer(offer)}
+                            onChange={() => {
+                              setSelectedOffer(offer);
+                              setAppliedPromo(null);
+                            }}
                             className="mt-1 mr-3 w-4 h-4"
                           />
                           <div className="flex-1">

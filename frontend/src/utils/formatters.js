@@ -21,6 +21,14 @@ export const formatTime = (time) => {
   }
 };
 
+// Format currency (local)
+export const formatCurrencyLKR = (amount) => {
+  return new Intl.NumberFormat('en-LK', {
+    style: 'currency',
+    currency: 'LKR',
+  }).format(amount || 0);
+};
+
 // Format currency
 export const formatCurrency = (amount) => {
   return new Intl.NumberFormat('en-US', {

@@ -303,6 +303,23 @@ export const createScheduleSlot = async (req, res) => {
         const { day_of_week, start_time, end_time, slot_duration = 30, is_active = true } = req.body;
         const doctorId = await getOrCreateDoctorIdByUserId(userId);
 
+        // Check for existing overlaps on the same day
+        const [existingSchedules] = await pool.query(
+            `SELECT start_time, end_time FROM doctor_schedules 
+             WHERE doctor_id = ? AND day_of_week = ? AND is_active = TRUE`,
+            [doctorId, day_of_week]
+        );
+
+        for (const schedule of existingSchedules) {
+            // Overlap logic: (new_start < existing_end) AND (new_end > existing_start)
+            if (start_time < schedule.end_time && end_time > schedule.start_time) {
+                return res.status(400).json({
+                    success: false,
+                    message: `This time slot overlaps with an existing schedule: ${schedule.start_time} - ${schedule.end_time}`
+                });
+            }
+        }
+
         const [result] = await pool.query(
             `INSERT INTO doctor_schedules (doctor_id, day_of_week, start_time, end_time, slot_duration, is_active)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -330,6 +347,26 @@ export const updateScheduleSlot = async (req, res) => {
         const { id } = req.params;
         const { day_of_week, start_time, end_time, slot_duration, is_active } = req.body;
         const doctorId = await getOrCreateDoctorIdByUserId(userId);
+
+        // Check for existing overlaps on the same day (excluding current slot)
+        const checkDay = day_of_week || (await pool.query('SELECT day_of_week FROM doctor_schedules WHERE schedule_id = ?', [id]))[0][0].day_of_week;
+        const checkStart = start_time || (await pool.query('SELECT start_time FROM doctor_schedules WHERE schedule_id = ?', [id]))[0][0].start_time;
+        const checkEnd = end_time || (await pool.query('SELECT end_time FROM doctor_schedules WHERE schedule_id = ?', [id]))[0][0].end_time;
+
+        const [existingSchedules] = await pool.query(
+            `SELECT start_time, end_time FROM doctor_schedules 
+             WHERE doctor_id = ? AND day_of_week = ? AND schedule_id != ? AND is_active = TRUE`,
+            [doctorId, checkDay, id]
+        );
+
+        for (const schedule of existingSchedules) {
+            if (checkStart < schedule.end_time && checkEnd > schedule.start_time) {
+                return res.status(400).json({
+                    success: false,
+                    message: `This update would cause an overlap with: ${schedule.start_time} - ${schedule.end_time}`
+                });
+            }
+        }
 
         const [result] = await pool.query(
             `UPDATE doctor_schedules SET

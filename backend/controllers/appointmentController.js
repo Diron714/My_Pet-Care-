@@ -202,61 +202,127 @@ export const getAppointmentById = async (req, res) => {
 
 // POST /api/appointments - Book new appointment
 export const bookAppointment = async (req, res) => {
+    const connection = await pool.getConnection();
     try {
-        const { doctor_id, customer_pet_id, appointment_date, appointment_time } = req.body;
+        await connection.beginTransaction();
+
+        const { doctor_id, customer_pet_id, appointment_date, appointment_time, offer_id, promo_code } = req.body;
         const userId = req.user.userId;
 
         // Get customer_id
-        const [customers] = await pool.query('SELECT customer_id FROM customers WHERE user_id = ?', [userId]);
+        const [customers] = await connection.query('SELECT customer_id FROM customers WHERE user_id = ?', [userId]);
         if (customers.length === 0) {
+            await connection.rollback();
             return res.status(400).json({ success: false, message: 'Customer profile not found' });
         }
         const customer_id = customers[0].customer_id;
 
         // Ensure the selected pet belongs to the current customer.
-        const [ownedPets] = await pool.query(
+        const [ownedPets] = await connection.query(
             `SELECT customer_pet_id FROM customer_pets WHERE customer_pet_id = ? AND customer_id = ?`,
             [customer_pet_id, customer_id]
         );
         if (ownedPets.length === 0) {
+            await connection.rollback();
             return res.status(400).json({
                 success: false,
                 message: 'Selected pet does not belong to your account'
             });
         }
 
-        // Check if slot is taken
-        const [existing] = await pool.query(
+        // Check if slot is taken with FOR UPDATE lock to prevent race conditions
+        const [existing] = await connection.query(
             `SELECT appointment_id FROM appointments 
-       WHERE doctor_id = ? AND appointment_date = ? AND appointment_time = ? AND status NOT IN ('rejected', 'cancelled')`,
+             WHERE doctor_id = ? AND appointment_date = ? AND appointment_time = ? 
+             AND status NOT IN ('rejected', 'cancelled') 
+             FOR UPDATE`,
             [doctor_id, appointment_date, appointment_time]
         );
 
         if (existing.length > 0) {
+            await connection.rollback();
             return res.status(400).json({
                 success: false,
-                message: 'This time slot is already booked'
+                message: 'This time slot was just taken. Please select another slot.'
             });
         }
 
-        // Get consultation fee
-        const [doctors] = await pool.query('SELECT consultation_fee FROM doctors WHERE doctor_id = ?', [doctor_id]);
+        // Fetch doctor to get consultation fee
+        const [doctors] = await connection.query('SELECT consultation_fee FROM doctors WHERE doctor_id = ?', [doctor_id]);
         if (doctors.length === 0) {
+            await connection.rollback();
             return res.status(404).json({ success: false, message: 'Doctor not found' });
         }
-
+        const baseFee = doctors[0].consultation_fee;
         const appointment_number = generateAppointmentNumber();
 
-        const [result] = await pool.query(
+        // Calculate offer discount
+        let offerDiscount = 0;
+        let appliedOfferId = offer_id;
+
+        if (promo_code || offer_id) {
+            let offerQuery = `SELECT * FROM offers WHERE is_active = TRUE AND valid_from <= NOW() AND valid_until >= NOW() AND target_type IN ('all', 'appointments')`;
+            const offerParams = [];
+
+            if (promo_code) {
+                offerQuery += ` AND promo_code = ?`;
+                offerParams.push(promo_code);
+            } else {
+                offerQuery += ` AND offer_id = ?`;
+                offerParams.push(offer_id);
+            }
+
+            const [offers] = await connection.query(offerQuery, offerParams);
+
+            if (offers.length > 0) {
+                const offer = offers[0];
+                appliedOfferId = offer.offer_id;
+
+                // Validation: Specific Doctors
+                let isEligible = offer.target_type === 'all';
+                if (offer.target_type === 'appointments') {
+                    const [targets] = await connection.query(`SELECT item_id FROM offer_targets WHERE offer_id = ?`, [offer.offer_id]);
+                    const targetIds = targets.map(t => t.item_id);
+                    isEligible = targetIds.length === 0 || targetIds.includes(parseInt(doctor_id));
+                }
+
+                if (isEligible) {
+                    if (offer.discount_type === 'percentage') {
+                        offerDiscount = (baseFee * offer.discount_value) / 100;
+                    } else if (offer.discount_type === 'fixed_amount') {
+                        offerDiscount = offer.discount_value;
+                    }
+
+                    if (offer.max_discount && offerDiscount > offer.max_discount) {
+                        offerDiscount = offer.max_discount;
+                    }
+                }
+            }
+        }
+
+        const finalFee = Math.max(0, baseFee - offerDiscount);
+
+        const [result] = await connection.query(
             `INSERT INTO appointments (appointment_number, customer_id, doctor_id, customer_pet_id, appointment_date, appointment_time, consultation_fee)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [appointment_number, customer_id, doctor_id, customer_pet_id, appointment_date, appointment_time, doctors[0].consultation_fee]
+            [appointment_number, customer_id, doctor_id, customer_pet_id, appointment_date, appointment_time, finalFee]
         );
 
+        const appointmentId = result.insertId;
+
+        // Record offer redemption if applied
+        if (offerDiscount > 0 && appliedOfferId) {
+            await connection.query(
+                `INSERT INTO offer_redemptions (offer_id, customer_id, appointment_id, discount_applied)
+         VALUES (?, ?, ?, ?)`,
+                [appliedOfferId, customer_id, appointmentId, offerDiscount]
+            );
+        }
+
         // Notification for doctor
-        const [doctorUser] = await pool.query('SELECT user_id FROM doctors WHERE doctor_id = ?', [doctor_id]);
+        const [doctorUser] = await connection.query('SELECT user_id FROM doctors WHERE doctor_id = ?', [doctor_id]);
         if (doctorUser.length > 0) {
-            await pool.query(
+            await connection.query(
                 `INSERT INTO notifications (user_id, notification_type, title, message, related_id)
        VALUES (?, 'appointment', 'New Appointment Request', ?, ?)`,
                 [doctorUser[0].user_id, `You have a new appointment request (${appointment_number}) for ${appointment_date}`, result.insertId]
@@ -264,18 +330,23 @@ export const bookAppointment = async (req, res) => {
             notifyUserRefresh(doctorUser[0].user_id);
         }
 
+        await connection.commit();
+
         res.status(201).json({
             success: true,
             message: 'Appointment booked successfully',
             data: { appointment_id: result.insertId, appointment_number }
         });
     } catch (error) {
+        await connection.rollback();
         console.error('Book appointment error:', error);
         res.status(500).json({
             success: false,
             message: 'Error booking appointment',
             error: error.message
         });
+    } finally {
+        connection.release();
     }
 };
 

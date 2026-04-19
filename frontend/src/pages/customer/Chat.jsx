@@ -5,10 +5,11 @@ import EmptyState from '../../components/common/EmptyState';
 import Button from '../../components/common/Button';
 import api from '../../services/api';
 import { formatDateTime, formatRelativeTime } from '../../utils/formatters';
-import { MessageSquare, Send, Stethoscope, Shield, Clock, MessageCircle, Check, CheckCheck } from 'lucide-react';
+import { MessageSquare, Send, Stethoscope, Shield, Clock, MessageCircle, Check, CheckCheck, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { getSocket } from '../../services/socket';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 
 const Chat = () => {
   const [rooms, setRooms] = useState([]);
@@ -18,6 +19,8 @@ const Chat = () => {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [creatingSupportRoom, setCreatingSupportRoom] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [clearLoading, setClearLoading] = useState(false);
   const messagesEndRef = useRef(null);
   const messageListRef = useRef(null);
   const { user } = useAuth();
@@ -127,6 +130,22 @@ const Chat = () => {
     }
   };
 
+  const handleClearChat = async () => {
+    if (!selectedRoom) return;
+    try {
+      setClearLoading(true);
+      await api.delete(`/chat/rooms/${selectedRoom.room_id}/messages`);
+      setMessages([]);
+      toast.success('Chat history cleared');
+      setShowClearConfirm(false);
+    } catch (error) {
+      console.error('Error clearing chat:', error);
+      toast.error('Failed to clear chat');
+    } finally {
+      setClearLoading(false);
+    }
+  };
+
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!newMessage.trim() || !selectedRoom) return;
@@ -140,7 +159,10 @@ const Chat = () => {
       });
       const sent = data?.data;
       if (sent?.message_id && sent?.created_at) {
-        setMessages((prev) => [...prev, { ...sent, is_read: false, read_at: null }]);
+        setMessages((prev) => {
+          if (prev.some(m => m.message_id === sent.message_id)) return prev;
+          return [...prev, sent];
+        });
       } else {
         loadMessages();
       }
@@ -276,6 +298,15 @@ const Chat = () => {
                         <p className="text-sm text-slate-500 mt-1">Appointment #{selectedRoom.appointment_id}</p>
                       )}
                     </div>
+                    <div className="ml-auto">
+                      <button
+                        onClick={() => setShowClearConfirm(true)}
+                        className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                        title="Clear Chat History"
+                      >
+                        <Trash2 className="w-5 h-5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
@@ -365,6 +396,18 @@ const Chat = () => {
             )}
           </div>
         </div>
+
+        {/* Clear Chat Confirmation */}
+        <ConfirmDialog
+          isOpen={showClearConfirm}
+          title="Clear Chat History"
+          message="Are you sure you want to permanently delete all messages in this conversation? This action cannot be undone."
+          confirmLabel="Yes, Clear History"
+          confirmVariant="danger"
+          loading={clearLoading}
+          onConfirm={handleClearChat}
+          onCancel={() => setShowClearConfirm(false)}
+        />
       </div>
     </Layout>
   );

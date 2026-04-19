@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import Layout from '../../components/layout/Layout';
 import Loading from '../../components/common/Loading';
 import EmptyState from '../../components/common/EmptyState';
@@ -31,11 +31,12 @@ const PetListing = () => {
     breed: '',
     minPrice: '',
     maxPrice: '',
-    available: true,
+    available: '',
   });
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const { addToCart } = useCart();
+  const navigate = useNavigate();
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -58,7 +59,8 @@ const PetListing = () => {
       if (filters.breed) params.append('breed', filters.breed);
       if (filters.minPrice) params.append('minPrice', filters.minPrice);
       if (filters.maxPrice) params.append('maxPrice', filters.maxPrice);
-      if (filters.available) params.append('available', 'true');
+      if (filters.available === 'true') params.append('available', 'true');
+      if (filters.available === 'false') params.append('available', 'false');
       if (appliedSearch) params.append('search', appliedSearch);
 
       const response = await api.get(`/pets?${params.toString()}`);
@@ -84,6 +86,10 @@ const PetListing = () => {
     } else {
       toast.error(result.message);
     }
+  };
+
+  const handlePreBook = (petId) => {
+    navigate('/customer/pre-bookings', { state: { itemType: 'pet', itemId: petId } });
   };
 
   const getSpeciesIcon = (species) => {
@@ -308,7 +314,7 @@ const PetListing = () => {
                             </div>
                           </div>
                           <p className="text-2xl font-black text-slate-700 mb-4">{formatCurrencyLKR(pet.price)}</p>
-                          {pet.is_available && (
+                          {pet.is_available && pet.stock_quantity > 0 ? (
                             <Button
                               onClick={() => handleAddToCart(pet.pet_id)}
                               className="w-full !bg-slate-800 hover:!bg-slate-900"
@@ -316,6 +322,16 @@ const PetListing = () => {
                             >
                               <ShoppingCart className="w-4 h-4 inline mr-2" />
                               Add to Cart
+                            </Button>
+                          ) : (
+                            <Button
+                              onClick={() => handlePreBook(pet.pet_id)}
+                              variant="outline"
+                              className="w-full"
+                              size="sm"
+                            >
+                              <RefreshCw className="w-4 h-4 inline mr-2" />
+                              Pre-book Now
                             </Button>
                           )}
                         </div>

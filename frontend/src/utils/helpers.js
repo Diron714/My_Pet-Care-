@@ -70,9 +70,12 @@ export const getStatusColor = (status) => {
     rejected: 'bg-red-100 text-red-800',
     completed: 'bg-green-100 text-green-800',
     active: 'bg-green-100 text-green-800',
-    inactive: 'bg-gray-100 text-gray-800',
-    approved: 'bg-emerald-100 text-emerald-800',
+    paid: 'bg-emerald-100 text-emerald-800',
+    failed: 'bg-rose-100 text-rose-800',
+    refunded: 'bg-orange-100 text-orange-800',
+    on_the_way: 'bg-blue-100 text-blue-800',
     fulfilled: 'bg-emerald-100 text-emerald-800',
+    unpaid: 'bg-amber-100 text-amber-800',
   };
   return colors[status?.toLowerCase()] || 'bg-gray-100 text-gray-800';
 };

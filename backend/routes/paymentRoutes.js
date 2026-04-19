@@ -4,8 +4,7 @@ import {
   initiatePayment,
   handleNotify,
   handleReturn,
-  verifyPayment,
-  mockPaymentSuccess
+  verifyPayment
 } from '../controllers/paymentController.js';
 
 const router = express.Router();
@@ -19,7 +18,6 @@ router.get('/payhere/return', handleReturn);
 // Protected routes - require authentication
 router.post('/payhere/initiate', authenticate, initiatePayment);
 router.post('/payhere/verify', authenticate, verifyPayment);
-router.post('/mock-success', authenticate, mockPaymentSuccess);
 
 export default router;
 

@@ -7,7 +7,8 @@ import {
   createOffer,
   updateOffer,
   deleteOffer,
-  redeemOffer
+  validatePromoCode,
+  getOfferTargets
 } from '../controllers/offerController.js';
 
 const router = express.Router();
@@ -17,11 +18,12 @@ router.get('/', optionalAuthenticate, getAllOffers);
 router.get('/:id', getOfferById);
 
 // Protected routes
-router.post('/:id/redeem', authenticate, requireRole(['customer']), redeemOffer);
+router.post('/validate-promo', authenticate, validatePromoCode);
 
 // Admin only routes
 router.post('/', authenticate, requireRole(['admin']), createOffer);
 router.put('/:id', authenticate, requireRole(['admin']), updateOffer);
+router.get('/:id/targets', authenticate, requireRole(['admin']), getOfferTargets);
 router.delete('/:id', authenticate, requireRole(['admin']), deleteOffer);
 
 export default router;

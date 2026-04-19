@@ -4,10 +4,12 @@ import EmptyState from '../../components/common/EmptyState';
 import Button from '../../components/common/Button';
 import api from '../../services/api';
 import { formatDateTime, formatRelativeTime } from '../../utils/formatters';
-import { MessageSquare, Send, Users, User, Stethoscope, Shield, Search, Filter, Crown, Check, CheckCheck, RefreshCw } from 'lucide-react';
+import { MessageSquare, Send, Users, User, Stethoscope, Shield, Search, Filter, Crown, Check, CheckCheck, RefreshCw, Plus, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { getSocket } from '../../services/socket';
+import Modal from '../../components/common/Modal';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 
 const Chat = () => {
   const [rooms, setRooms] = useState([]);
@@ -18,6 +20,12 @@ const Chat = () => {
   const [initialLoad, setInitialLoad] = useState(true);
   const [sending, setSending] = useState(false);
   const [filter, setFilter] = useState('all');
+  const [showNewChatModal, setShowNewChatModal] = useState(false);
+  const [allUsers, setAllUsers] = useState([]);
+  const [fetchingUsers, setFetchingUsers] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [clearLoading, setClearLoading] = useState(false);
   const messagesEndRef = useRef(null);
   const messageListRef = useRef(null);
   const { user } = useAuth();
@@ -102,6 +110,59 @@ const Chat = () => {
     }
   };
 
+  const fetchUsers = async () => {
+    try {
+      setFetchingUsers(true);
+      const response = await api.get('/admin/users?status=active&limit=500');
+      // Filter only customers for starting new chats
+      const customers = (response.data.data || []).filter(u => u.role === 'customer');
+      setAllUsers(customers);
+    } catch (error) {
+      console.error('Error fetching users:', error);
+      toast.error('Failed to load customers list');
+    } finally {
+      setFetchingUsers(false);
+    }
+  };
+
+  const startNewChat = async (customerId) => {
+    if (!customerId) {
+      toast.error('Could not find customer profile ID');
+      return;
+    }
+    try {
+      const response = await api.post('/chat/rooms', {
+        room_type: 'customer_staff',
+        customer_id: customerId
+      });
+      
+      const newRoom = response.data.data;
+      await loadRooms();
+      setSelectedRoom(newRoom);
+      setShowNewChatModal(false);
+      setSearchQuery('');
+    } catch (error) {
+      console.error('Error starting chat:', error);
+      toast.error('Failed to start conversation');
+    }
+  };
+
+  const handleClearChat = async () => {
+    if (!selectedRoom) return;
+    try {
+      setClearLoading(true);
+      await api.delete(`/chat/rooms/${selectedRoom.room_id}/messages`);
+      setMessages([]);
+      toast.success('Chat history cleared');
+      setShowClearConfirm(false);
+    } catch (error) {
+      console.error('Error clearing chat:', error);
+      toast.error('Failed to clear chat');
+    } finally {
+      setClearLoading(false);
+    }
+  };
+
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!newMessage.trim() || !selectedRoom) return;
@@ -115,7 +176,10 @@ const Chat = () => {
       });
       const sent = data?.data;
       if (sent?.message_id && sent?.created_at) {
-        setMessages((prev) => [...prev, { ...sent, is_read: false, read_at: null }]);
+        setMessages((prev) => {
+          if (prev.some(m => m.message_id === sent.message_id)) return prev;
+          return [...prev, sent];
+        });
       } else {
         loadMessages();
       }
@@ -220,9 +284,21 @@ const Chat = () => {
         >
           {/* Chat Rooms Sidebar */}
           <div className="w-80 border-r border-slate-100 bg-slate-50/50 overflow-y-auto shrink-0">
-            <div className="p-6 border-b border-slate-100">
-              <h3 className="font-bold text-xl text-slate-800 mb-1">All Conversations</h3>
-              <p className="text-xs text-slate-500">Select a chat to view messages</p>
+            <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-xl text-slate-800 mb-1">Conversations</h3>
+                <p className="text-xs text-slate-500">View and respond to support chats</p>
+              </div>
+              <button
+                onClick={() => {
+                  setShowNewChatModal(true);
+                  fetchUsers();
+                }}
+                className="h-10 w-10 rounded-xl bg-slate-800 text-white flex items-center justify-center hover:bg-slate-900 transition-colors shadow-lg"
+                title="Start New Conversation"
+              >
+                <Plus className="w-6 h-6" />
+              </button>
             </div>
             <div className="space-y-1 p-3">
               {rooms.map((room) => {
@@ -273,6 +349,15 @@ const Chat = () => {
                       {selectedRoom.appointment_id && (
                         <p className="text-sm text-slate-500 mt-1">Appointment #{selectedRoom.appointment_id}</p>
                       )}
+                    </div>
+                    <div className="ml-auto">
+                      <button
+                        onClick={() => setShowClearConfirm(true)}
+                        className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                        title="Clear Chat History"
+                      >
+                        <Trash2 className="w-5 h-5" />
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -362,6 +447,82 @@ const Chat = () => {
             )}
           </div>
         </div>
+
+        {/* Start New Chat Modal */}
+        <Modal
+          isOpen={showNewChatModal}
+          onClose={() => {
+            setShowNewChatModal(false);
+            setSearchQuery('');
+          }}
+          title="Start New Conversation"
+        >
+          <div className="space-y-4">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search customers by name or email..."
+                className="input-field !pl-10 !py-2.5"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+
+            <div className="max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
+              {fetchingUsers ? (
+                <div className="py-12 flex flex-col items-center justify-center text-slate-400">
+                  <RefreshCw className="w-8 h-8 animate-spin mb-4" />
+                  <p>Loading customers...</p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {allUsers
+                    .filter(u => 
+                      `${u.first_name} ${u.last_name} ${u.email}`
+                        .toLowerCase()
+                        .includes(searchQuery.toLowerCase())
+                    )
+                    .map(u => (
+                      <button
+                        key={u.user_id}
+                        onClick={() => startNewChat(u.customer_id)}
+                        className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100"
+                      >
+                        <div className="h-10 w-10 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold">
+                          {u.first_name?.[0]}{u.last_name?.[0]}
+                        </div>
+                        <div className="text-left flex-1 min-w-0">
+                          <p className="font-bold text-slate-800 truncate">{u.first_name} {u.last_name}</p>
+                          <p className="text-xs text-slate-500 truncate">{u.email}</p>
+                        </div>
+                        <Plus className="w-4 h-4 text-slate-300" />
+                      </button>
+                    ))}
+                  
+                  {allUsers.length > 0 && 
+                    allUsers.filter(u => `${u.first_name} ${u.last_name} ${u.email}`.toLowerCase().includes(searchQuery.toLowerCase())).length === 0 && (
+                    <div className="py-12 text-center text-slate-400">
+                      <p>No customers found matching your search.</p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </Modal>
+
+        {/* Clear Chat Confirmation */}
+        <ConfirmDialog
+          isOpen={showClearConfirm}
+          title="Clear Chat History"
+          message="Are you sure you want to permanently delete all messages in this conversation? This action cannot be undone."
+          confirmLabel="Yes, Clear History"
+          confirmVariant="danger"
+          loading={clearLoading}
+          onConfirm={handleClearChat}
+          onCancel={() => setShowClearConfirm(false)}
+        />
       </div>
   );
 };
